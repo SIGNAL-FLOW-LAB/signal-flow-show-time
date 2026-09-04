@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
@@ -7,6 +8,9 @@ import 'package:show_time/controllers/show_time_menu_controller.dart';
 import 'package:show_time/models/app_language.dart';
 import 'package:show_time/screens/show_time_screen.dart';
 import 'package:show_time/widgets/main_controls.dart';
+import 'package:show_time/widgets/current_time_display.dart';
+import 'package:show_time/widgets/show_elapsed_display.dart';
+import 'package:show_time/widgets/show_title.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:wakelock_plus_platform_interface/wakelock_plus_platform_interface.dart';
 
@@ -208,8 +212,9 @@ void main() {
       expectNoOverflow(tester);
     });
 
-    testWidgets('an empty comment sits below the vertical midpoint of the left '
-        'column, not stuck to the top', (tester) async {
+    testWidgets('the comment starts in the upper half of the left column', (
+      tester,
+    ) async {
       await pumpAt(tester, _iPadLandscape);
       expectNoOverflow(tester);
 
@@ -219,34 +224,28 @@ void main() {
 
       expect(
         commentRect.top,
-        greaterThan(_iPadLandscape.height / 2),
-        reason:
-            'The comment area should be pushed toward the bottom half '
-            'of the left column by the new top spacer, instead of '
-            'starting right under the settings icon.',
+        lessThan(_iPadLandscape.height / 2),
+        reason: 'The comment now begins alongside the current-time label.',
       );
     });
 
-    testWidgets(
-      'the button sits directly under the comment without a large gap',
-      (tester) async {
-        await pumpAt(tester, _iPadLandscape);
-        expectNoOverflow(tester);
+    testWidgets('the comment stays clear of the bottom controls', (
+      tester,
+    ) async {
+      await pumpAt(tester, _iPadLandscape);
+      expectNoOverflow(tester);
 
-        final commentRect = tester.getRect(
-          find.byKey(const ValueKey('tablet-landscape-comment')),
-        );
-        final buttonRect = tester.getRect(find.byType(MainControls));
+      final commentRect = tester.getRect(
+        find.byKey(const ValueKey('tablet-landscape-comment')),
+      );
+      final buttonRect = tester.getRect(find.byType(MainControls));
 
-        expect(
-          buttonRect.top - commentRect.bottom,
-          lessThan(60),
-          reason:
-              'Comment and button form one bottom group; the gap between '
-              'them should stay small regardless of window height.',
-        );
-      },
-    );
+      expect(
+        buttonRect.top - commentRect.bottom,
+        greaterThanOrEqualTo(20),
+        reason: 'Top-aligned comments must not overlap the bottom controls.',
+      );
+    });
 
     testWidgets(
       'a long comment does not shift the button position (bounded height)',
@@ -366,10 +365,8 @@ void main() {
 
         expect(
           commentRect.height,
-          lessThan(_iPadPortrait.height * 0.20),
-          reason:
-              'The comment area is capped so an empty/short comment does '
-              'not reserve a large blank block above the button.',
+          lessThan(_iPadPortrait.height * 0.30),
+          reason: 'The bounded area reserves room for eight readable lines.',
         );
       },
     );
@@ -491,11 +488,195 @@ void main() {
     });
   });
 
+  group('iPad comment editing regression', () {
+    for (final size in [
+      const Size(768, 1024),
+      const Size(1024, 768),
+      _iPadPortrait,
+      _iPadLandscape,
+      const Size(1032, 1376),
+      const Size(1376, 1032),
+    ]) {
+      for (final onBreak in [false, true]) {
+        testWidgets(
+          '$size break=$onBreak: eight readable lines aligned with clock',
+          (tester) async {
+            final comment = List.filled(8, 'test').join('\n');
+            SharedPreferencesAsyncPlatform.instance =
+                InMemorySharedPreferencesAsync.withData({
+                  'show_title': comment,
+                  'break_feature_enabled': true,
+                });
+            if (onBreak) {
+              SharedPreferences.setMockInitialValues({
+                'session.timer.elapsedMilliseconds': 60000,
+                'session.timer.isOnBreak': true,
+                'session.timer.breakEndsAtMilliseconds': DateTime.now()
+                    .add(const Duration(minutes: 5))
+                    .millisecondsSinceEpoch,
+              });
+            }
+            await pumpAt(tester, size);
+            expectNoOverflow(tester);
+            final richText = find.descendant(
+              of: find.byType(ShowTitle),
+              matching: find.byType(RichText),
+            );
+            final paragraph = tester.renderObject<RenderParagraph>(richText);
+            final text = tester.widget<Text>(find.text(comment));
+            final textRect = tester.getRect(richText);
+            final renderedFontSize =
+                text.style!.fontSize! * textRect.height / paragraph.size.height;
+            expect(
+              renderedFontSize,
+              greaterThanOrEqualTo(size.height > size.width ? 22 : 20),
+            );
+            expect(paragraph.didExceedMaxLines, isFalse);
+            expect(
+              textRect.bottom,
+              lessThan(tester.getRect(find.byType(MainControls)).top),
+            );
+            if (size.width > size.height) {
+              expect(
+                textRect.top,
+                closeTo(tester.getRect(find.text('現在時刻')).top, 1),
+              );
+            } else {
+              expect(
+                textRect.top,
+                greaterThan(
+                  tester.getRect(find.byType(ShowElapsedDisplay)).bottom,
+                ),
+              );
+            }
+            await tester.tap(find.text(comment));
+            await tester.pumpAndSettle();
+            tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+            await tester.pumpAndSettle();
+            expectNoOverflow(tester);
+            expect(tester.getRect(richText), textRect);
+          },
+        );
+      }
+    }
+    for (final size in [
+      const Size(768, 1024),
+      const Size(1024, 768),
+      _iPadPortrait,
+      _iPadLandscape,
+      const Size(1032, 1376),
+      const Size(1376, 1032),
+    ]) {
+      testWidgets('$size: pencil position and keyboard-stable clocks', (
+        tester,
+      ) async {
+        await pumpAt(tester, size);
+        tester.view.viewPadding = const FakeViewPadding(top: 24, bottom: 20);
+        tester.view.padding = const FakeViewPadding(top: 24, bottom: 20);
+        await tester.pump();
+        final pencil = tester.getRect(find.byIcon(Icons.edit));
+        final gear = tester.getRect(find.byIcon(Icons.settings));
+        if (size.height > size.width) {
+          expect(pencil.center.dx, closeTo(gear.center.dx, 0.5));
+          final slot = tester.getRect(
+            find.byKey(const ValueKey('tablet-portrait-comment-slot')),
+          );
+          expect(pencil.center.dy, closeTo(slot.top - 40, 0.5));
+        } else {
+          expect(pencil.center.dy, closeTo(gear.center.dy, 0.5));
+          expect(pencil.center.dx, closeTo(size.width - gear.center.dx, 0.5));
+        }
+        final tapTarget = find.ancestor(
+          of: find.byIcon(Icons.edit),
+          matching: find.byType(IconButton),
+        );
+        expect(
+          tester.getSize(tapTarget).shortestSide,
+          greaterThanOrEqualTo(44),
+        );
+        final clock = tester.getRect(find.byType(CurrentTimeDisplay));
+        final counter = tester.getRect(find.byType(ShowElapsedDisplay));
+        await tester.tap(find.byIcon(Icons.edit));
+        await tester.pumpAndSettle();
+        expect(find.byType(TextField), findsOneWidget);
+        for (final keyboardHeight in [300.0, 380.0, 0.0]) {
+          tester.view.viewInsets = FakeViewPadding(bottom: keyboardHeight);
+          tester.view.padding = FakeViewPadding(
+            top: 24,
+            bottom: keyboardHeight > 0 ? 0 : 20,
+          );
+          await tester.pumpAndSettle();
+          expectNoOverflow(tester);
+          expect(tester.getRect(find.byType(CurrentTimeDisplay)), clock);
+          expect(tester.getRect(find.byType(ShowElapsedDisplay)), counter);
+          expect(
+            tester.getRect(find.text('保存')).bottom,
+            lessThan(size.height - keyboardHeight),
+          );
+        }
+        await tester.tap(find.text('キャンセル'));
+        await tester.pumpAndSettle();
+        expect(tester.getRect(find.byType(CurrentTimeDisplay)), clock);
+        expect(tester.getRect(find.byType(ShowElapsedDisplay)), counter);
+      });
+    }
+    for (final size in [_iPadPortrait, _iPadLandscape]) {
+      testWidgets(
+        '$size: 8 lines / 140 characters can be saved and displayed',
+        (tester) async {
+          await pumpAt(tester, size);
+          final clock = tester.getRect(find.byType(CurrentTimeDisplay));
+          final counter = tester.getRect(find.byType(ShowElapsedDisplay));
+          final controls = tester.getRect(find.byType(MainControls));
+          await tester.tap(find.byIcon(Icons.edit));
+          await tester.pumpAndSettle();
+          final field = tester.widget<TextField>(find.byType(TextField));
+          expect(field.maxLines, 8);
+          expect(field.maxLength, 140);
+          final comment = List.generate(
+            8,
+            (i) => 'あ' * (i < 5 ? 17 : 16),
+          ).join('\n');
+          expect(comment.characters.length, 140);
+          await tester.enterText(find.byType(TextField), comment);
+          expect(field.controller!.text, comment);
+          await tester.enterText(find.byType(TextField), '$commentあ');
+          expect(field.controller!.text, comment);
+          await tester.enterText(find.byType(TextField), '$comment\n');
+          expect(field.controller!.text, comment);
+          await tester.tap(find.text('保存'));
+          await tester.pumpAndSettle();
+          expectNoOverflow(tester);
+          expect(find.text(comment), findsOneWidget);
+          expect(find.byIcon(Icons.edit), findsNothing);
+          expect(tester.widget<ShowTitle>(find.byType(ShowTitle)).maxLines, 8);
+          final richText = find.descendant(
+            of: find.byType(ShowTitle),
+            matching: find.byType(RichText),
+          );
+          expect(
+            tester.renderObject<RenderParagraph>(richText).didExceedMaxLines,
+            isFalse,
+          );
+          expect(tester.getRect(find.byType(CurrentTimeDisplay)), clock);
+          expect(tester.getRect(find.byType(ShowElapsedDisplay)), counter);
+          expect(tester.getRect(find.byType(MainControls)), controls);
+          await pumpAt(tester, size);
+          expect(find.text(comment), findsOneWidget);
+          await tester.tap(find.text(comment));
+          await tester.pumpAndSettle();
+          await tester.enterText(find.byType(TextField), '');
+          await tester.tap(find.text('保存'));
+          await tester.pumpAndSettle();
+          expect(find.byIcon(Icons.edit), findsOneWidget);
+        },
+      );
+    }
+  });
+
   group('iPad portrait: comment shows a pencil icon only when empty', () {
-    Finder editIconFinder() => find.descendant(
-      of: find.byKey(const ValueKey('tablet-portrait-comment')),
-      matching: find.byIcon(Icons.edit),
-    );
+    // The pencil now lives outside the scaled comment text region.
+    Finder editIconFinder() => find.byIcon(Icons.edit);
 
     testWidgets('an empty comment shows the pencil icon placeholder', (
       tester,

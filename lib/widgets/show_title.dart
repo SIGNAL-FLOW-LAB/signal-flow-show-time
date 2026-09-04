@@ -7,6 +7,7 @@ class ShowTitle extends StatelessWidget {
     required this.fontSize,
     required this.availableWidth,
     this.maxLines = 2,
+    this.showEmptyIcon = true,
     this.textAlign = TextAlign.center,
     required this.emptyTitleLabel,
     required this.editTitleLabel,
@@ -17,6 +18,7 @@ class ShowTitle extends StatelessWidget {
   final double fontSize;
   final double availableWidth;
   final int maxLines;
+  final bool showEmptyIcon;
   final TextAlign textAlign;
   final String emptyTitleLabel;
   final String editTitleLabel;
@@ -66,7 +68,9 @@ class ShowTitle extends StatelessWidget {
         height: reservedHeight,
         // 未入力時は鉛筆アイコンだけがタップ対象（領域全体ではない）。
         // 入力済み時は従来どおりコメント全体をタップして編集できます。
-        child: isEmpty
+        child: isEmpty && !showEmptyIcon
+            ? const SizedBox.shrink()
+            : isEmpty
             ? _EmptyCommentIcon(
                 fontSize: fontSize,
                 label: emptyTitleLabel,

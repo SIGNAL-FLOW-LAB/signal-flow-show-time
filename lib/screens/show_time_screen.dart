@@ -780,6 +780,7 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
     required double fontSize,
     required double availableWidth,
     int maxLines = 2,
+    bool showEmptyIcon = true,
   }) {
     final textAlign = switch (_commentAlignment) {
       CommentAlignment.left => TextAlign.left,
@@ -792,6 +793,7 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
       fontSize: fontSize,
       availableWidth: availableWidth,
       maxLines: maxLines,
+      showEmptyIcon: showEmptyIcon,
       textAlign: textAlign,
       emptyTitleLabel: _t('コメントを入力', 'Enter Comment'),
       editTitleLabel: _t('表示コメントを編集', 'Edit Display Comment'),
@@ -802,6 +804,18 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
   // ---------------------------------------------------------------------------
   // 操作ボタン
   // ---------------------------------------------------------------------------
+
+  // iPadの未入力アイコンはコメントの縮小表示から独立させ、歯車と
+  // 同じ48pxのタップ領域・画面端余白で配置します。
+  Widget _buildTabletCommentIcon() {
+    return IconButton(
+      tooltip: _t('コメントを入力', 'Enter Comment'),
+      onPressed: _showTitleEditDialog,
+      iconSize: 23,
+      color: Colors.white38,
+      icon: const Icon(Icons.edit),
+    );
+  }
 
   // ---------------------------------------------------------------------------
   // 休憩中の再開予定時刻
@@ -858,11 +872,12 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
 
   // ---------------------------------------------------------------------------
   // iPad横画面
-  // 左: 上部余白＋コメント（下寄せ・上限付き）＋操作ボタン
+  // 左: 現在時刻と上端を揃えたコメント＋下部の操作ボタン
   // 右: 現在時刻・再開予定・公演時間
   // ---------------------------------------------------------------------------
 
   Widget _buildTabletLandscapeLayout({
+    required BuildContext layoutContext,
     required double width,
     required double height,
   }) {
@@ -876,12 +891,9 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
     final leftWidth = (contentWidth - columnGap) * 0.45;
     final rightWidth = (contentWidth - columnGap) * 0.55;
 
-    final commentFontSize = _clamp(leftWidth * 0.070, 18, 26);
-    final commentMaxLines = 6;
-
-    // コメントは左カラム内で高さの上限を持たせ、余った分は上の空白に
-    // 回します（Flexibleのため、極端に低いウィンドウでも溢れません）。
-    final commentMaxHeight = _clamp(contentHeight * 0.22, 90, 220);
+    // 日本語の140文字を8行程度に収められる折り返し幅を確保します。
+    final commentFontSize = _clamp(leftWidth * 0.052, 20, 30);
+    const commentMaxLines = 8;
 
     final buttonHeight = _clamp(contentHeight * 0.13, 56, 84);
     final buttonFontSize = _clamp(leftWidth * 0.090, 19, 26);
@@ -895,6 +907,33 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
 
     final isOnBreak = _isOnBreakWithEndTime;
 
+    // 右カラムのFittedBox内で中央配置される時計のラベル上端を求める。
+    // 時計自体の既存の位置は変えず、左のコメントだけ同じ高さへ置く。
+    final clockLabelPainter = TextPainter(
+      text: TextSpan(
+        text: _t('現在時刻', 'CURRENT TIME'),
+        style: DefaultTextStyle.of(
+          layoutContext,
+        ).style.copyWith(color: Colors.white70, fontSize: labelFontSize),
+      ),
+      textDirection: Directionality.of(layoutContext),
+      textScaler: MediaQuery.textScalerOf(layoutContext),
+    )..layout(maxWidth: rightWidth);
+    final clockNaturalHeight =
+        clockLabelPainter.height + labelGap + currentTimeFontSize * 1.25;
+    clockLabelPainter.dispose();
+    final clockFlex = (_showCurrentTime ? 20 : 0) + (isOnBreak ? 14 : 0) + 32;
+    final clockSlotHeight =
+        (contentHeight -
+            blockGap * ((_showCurrentTime ? 1 : 0) + (isOnBreak ? 1 : 0))) *
+        20 /
+        clockFlex;
+    final clockLabelTop = _showCurrentTime
+        ? ((clockSlotHeight - clockNaturalHeight) / 2).clamp(0.0, contentHeight)
+        : 40.0;
+    // ShowTitle内のテキスト上余白12pxを相殺する。
+    final commentTop = clockLabelTop - 12;
+
     final controlsAreVisible =
         _controlsVisible &&
         !_isTitleDialogOpen &&
@@ -905,32 +944,31 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
     final leftColumn = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // 上部の空白。コメントとボタンを左カラム下側へまとめて配置する
-        // ための余白で、コメントが短い／未入力でも巨大な空白ができる
-        // 主因だった「コメントのExpanded一択」構成を解消します。
-        const Expanded(
-          key: ValueKey('tablet-landscape-left-spacer'),
-          flex: 5,
-          child: SizedBox.shrink(),
-        ),
-
-        Flexible(
-          key: const ValueKey('tablet-landscape-comment'),
-          flex: 3,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: commentMaxHeight),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.topLeft,
-              child: SizedBox(
-                width: leftWidth,
-                child: _buildShowTitle(
-                  fontSize: commentFontSize,
-                  availableWidth: leftWidth,
-                  maxLines: commentMaxLines,
+        Expanded(
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Positioned(
+                top: commentTop,
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.topCenter,
+                  child: SizedBox(
+                    key: const ValueKey('tablet-landscape-comment'),
+                    width: leftWidth,
+                    child: _buildShowTitle(
+                      fontSize: commentFontSize,
+                      availableWidth: leftWidth,
+                      maxLines: commentMaxLines,
+                      showEmptyIcon: false,
+                    ),
+                  ),
                 ),
               ),
-            ),
+            ],
           ),
         ),
 
@@ -1060,19 +1098,31 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
       ],
     );
 
-    return Padding(
-      padding: EdgeInsets.symmetric(
-        horizontal: horizontalPadding,
-        vertical: verticalPadding,
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(width: leftWidth, child: leftColumn),
-          SizedBox(width: columnGap),
-          SizedBox(width: rightWidth, child: rightColumn),
-        ],
-      ),
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: horizontalPadding,
+            vertical: verticalPadding,
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(width: leftWidth, child: leftColumn),
+              SizedBox(width: columnGap),
+              SizedBox(width: rightWidth, child: rightColumn),
+            ],
+          ),
+        ),
+        if (_showTitle.trim().isEmpty)
+          Positioned(
+            // 外側のSafeAreaのminimum(8)を含めて歯車の余白(10)と揃える。
+            left: 10 - (8 - MediaQuery.paddingOf(context).left).clamp(0, 8),
+            top: 10 - (8 - MediaQuery.paddingOf(context).top).clamp(0, 8),
+            child: _buildTabletCommentIcon(),
+          ),
+      ],
     );
   }
 
@@ -1118,6 +1168,7 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
     required int commentFlex,
     required int currentTimeFlex,
     required int showTimeFlex,
+    bool externalEmptyCommentIcon = false,
   }) {
     final isOnBreak = _isOnBreakWithEndTime;
 
@@ -1245,6 +1296,7 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
                 fontSize: commentFontSize,
                 availableWidth: contentWidth,
                 maxLines: commentMaxLines,
+                showEmptyIcon: !externalEmptyCommentIcon,
               ),
             ),
           ),
@@ -1294,7 +1346,7 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
       ),
     ];
 
-    return Padding(
+    final content = Padding(
       padding: EdgeInsets.fromLTRB(
         horizontalPadding,
         topPadding,
@@ -1308,6 +1360,39 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: children,
       ),
+    );
+
+    if (!externalEmptyCommentIcon || _showTitle.trim().isNotEmpty) {
+      return content;
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final flexibleHeight =
+            constraints.maxHeight -
+            topPadding -
+            bottomPadding -
+            commentGap -
+            buttonTopGap -
+            buttonHeight;
+        final commentTop =
+            topPadding +
+            commentGap +
+            flexibleHeight * clockGroupFlex / (clockGroupFlex + commentFlex);
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            content,
+            Positioned(
+              top: commentTop - 64,
+              right:
+                  10 -
+                  (8 - MediaQuery.paddingOf(this.context).right).clamp(0, 8),
+              child: _buildTabletCommentIcon(),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -1326,13 +1411,13 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
 
     final contentWidth = width - (horizontalPadding * 2);
 
-    final commentFontSize = _clamp(contentWidth * 0.024, 15, 20);
-    const commentMaxLines = 4;
+    final commentFontSize = _clamp(contentWidth * 0.040, 26, 34);
+    const commentMaxLines = 8;
 
     // コメント領域の高さの上限。時計グループ（現在時刻・再開予定・公演
     // 時間）を主役にするため、コメントは下部に小さくまとめます。
     // Expanded(flex)で包むため、これより低いウィンドウでも溢れません。
-    final commentMaxHeight = _clamp(height * 0.16, 90, 200);
+    final commentMaxHeight = _clamp(height * 0.30, 240, 360);
 
     final labelFontSize = _clamp(contentWidth * 0.026, 16, 22);
     final labelGap = _clamp(height * 0.008, 6, 12);
@@ -1347,6 +1432,7 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
 
     return _buildPortraitLayout(
       keyPrefix: 'tablet-portrait',
+      externalEmptyCommentIcon: true,
       horizontalPadding: horizontalPadding,
       topPadding: topPadding,
       bottomPadding: bottomPadding,
@@ -1364,8 +1450,8 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
       buttonHeight: buttonHeight,
       buttonFontSize: buttonFontSize,
       buttonTopGap: buttonTopGap,
-      clockGroupFlex: 8,
-      commentFlex: 2,
+      clockGroupFlex: 7,
+      commentFlex: 3,
       currentTimeFlex: 2,
       showTimeFlex: 3,
     );
@@ -1926,7 +2012,8 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
   Widget build(BuildContext context) {
     final scaffold = Scaffold(
       backgroundColor: Colors.black,
-      resizeToAvoidBottomInset: true,
+      // 編集ダイアログ自身がキーボードを避ける。背景の時計は縮めない。
+      resizeToAvoidBottomInset: false,
       body: MouseRegion(
         cursor: SystemMouseCursors.basic,
         onHover: _handlePointerHover,
@@ -1946,6 +2033,7 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
           child: Stack(
             children: [
               SafeArea(
+                maintainBottomViewPadding: true,
                 minimum: const EdgeInsets.all(8),
                 child: LayoutBuilder(
                   builder: (context, constraints) {
@@ -1992,6 +2080,7 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
 
                     if (isTabletLandscape) {
                       return _buildTabletLandscapeLayout(
+                        layoutContext: context,
                         width: width,
                         height: height,
                       );
@@ -2007,7 +2096,7 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
                     // macOS等のデスクトップウィンドウは専用レイアウトを使い、
                     // タイトル・コメントの長さに関わらず「今すぐ再開」ボタンが
                     // 画面外へ押し出されないようにします。
-                    if (isDesktopPlatform && !isKeyboardVisible) {
+                    if (isDesktopPlatform) {
                       return _buildDesktopLayout(width: width, height: height);
                     }
 
@@ -2015,8 +2104,8 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
                     // →公演時間→コメント→ボタン）の専用レイアウトを使います。
                     // コメント編集は別モーダルダイアログで行われるため、このメイン
                     // 画面自体でソフトウェアキーボードを気にする必要はありません
-                    // が、念のため同じガードを付けています。
-                    if (isPhonePortrait && !isKeyboardVisible) {
+                    // ので、キーボード表示中も同じレイアウトを維持します。
+                    if (isPhonePortrait) {
                       return _buildPhonePortraitLayout(
                         width: width,
                         height: height,
@@ -2735,9 +2824,9 @@ class _ShowCommentEditDialogState extends State<_ShowCommentEditDialog> {
 
     final isPhoneLandscape = isPhone && screenSize.width > screenSize.height;
 
-    // iPhone縦・横は最大8行。
-    // iPad・Macは従来どおり最大2行。
-    final maxCommentLines = isPhone ? 8 : 2;
+    // iPhone・iPadは最大8行140文字。デスクトップの仕様は維持します。
+    final supportsExtendedComment = isPhone || (!kIsWeb && !isDesktopPlatform);
+    final maxCommentLines = supportsExtendedComment ? 8 : 2;
 
     // 横画面では初期表示を2行に抑えます。
     final minCommentLines = isPhoneLandscape
@@ -2746,8 +2835,7 @@ class _ShowCommentEditDialogState extends State<_ShowCommentEditDialog> {
         ? 4
         : 2;
 
-    // iPhoneは140文字、iPad・Macは80文字。
-    final maxCommentLength = isPhone ? 140 : 80;
+    final maxCommentLength = supportsExtendedComment ? 140 : 80;
 
     // ---------------------------------------------------------------------------
     // 編集欄を実際の表示コメントに近づける
@@ -2858,14 +2946,14 @@ class _ShowCommentEditDialogState extends State<_ShowCommentEditDialog> {
               // 横画面では説明文を非表示
               if (!isPhoneLandscape) ...[
                 Text(
-                  isPhonePortrait
+                  supportsExtendedComment
                       ? _t(
                           '公演名、会場名、演目、連絡事項など、'
                               '表示したい内容を自由に入力できます。\n'
-                              'iPhoneでは最大8行・140文字まで入力できます。',
+                              '最大8行・140文字まで入力できます。',
                           'Enter any message you want to display, '
                               'such as a show name, venue, program, or note.\n'
-                              'On iPhone, up to 8 lines and 140 characters.',
+                              'Up to 8 lines and 140 characters.',
                         )
                       : _t(
                           '公演名、会場名、演目、連絡事項など、'
