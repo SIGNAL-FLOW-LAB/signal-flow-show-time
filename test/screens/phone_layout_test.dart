@@ -264,7 +264,7 @@ void main() {
     });
   });
 
-  group('iPhone landscape: pencil icon position near the settings gear', () {
+  group('iPhone landscape: top spacing and pencil icon position', () {
     testWidgets('idle: no overflow, MainControls fully on screen', (
       tester,
     ) async {
@@ -274,8 +274,7 @@ void main() {
     });
 
     testWidgets(
-      'the empty-state pencil icon sits well above the button, closer to '
-      'the settings gear height than to the button',
+      'the empty-state pencil sits at the top-left, mirrored from the gear',
       (tester) async {
         await pumpAt(tester, _iPhoneLandscape);
         expectNoOverflow(tester);
@@ -285,12 +284,26 @@ void main() {
         final buttonRect = tester.getRect(find.byType(MainControls));
 
         expect(iconRect.bottom, lessThan(buttonRect.top));
-
-        final iconToGear = (iconRect.top - gearRect.top).abs();
-        final iconToButton = (buttonRect.top - iconRect.top).abs();
-        expect(iconToGear, lessThan(iconToButton));
+        expect(iconRect.center.dy, closeTo(gearRect.center.dy, 0.5));
+        expect(
+          iconRect.center.dx,
+          closeTo(_iPhoneLandscape.width - gearRect.center.dx, 0.5),
+        );
       },
     );
+
+    testWidgets('a filled comment has visible spacing above its first line', (
+      tester,
+    ) async {
+      SharedPreferencesAsyncPlatform.instance =
+          InMemorySharedPreferencesAsync.withData({'show_title': 'コメント'});
+      await pumpAt(tester, _iPhoneLandscape);
+      expectNoOverflow(tester);
+
+      final commentRect = tester.getRect(find.text('コメント'));
+      // 基本余白に加えて、コメントの行高1行分を確保します。
+      expect(commentRect.top, greaterThanOrEqualTo(56));
+    });
 
     testWidgets(
       'the button stays at the same position regardless of how tall the '

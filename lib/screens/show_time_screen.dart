@@ -805,9 +805,9 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
   // 操作ボタン
   // ---------------------------------------------------------------------------
 
-  // iPadの未入力アイコンはコメントの縮小表示から独立させ、歯車と
-  // 同じ48pxのタップ領域・画面端余白で配置します。
-  Widget _buildTabletCommentIcon() {
+  // iPadとiPhone横画面の未入力アイコンはコメント表示から
+  // 独立させ、歯車と同じ48pxのタップ領域・画面端余白で配置します。
+  Widget _buildCornerCommentIcon() {
     return IconButton(
       tooltip: _t('コメントを入力', 'Enter Comment'),
       onPressed: _showTitleEditDialog,
@@ -1120,7 +1120,7 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
             // 外側のSafeAreaのminimum(8)を含めて歯車の余白(10)と揃える。
             left: 10 - (8 - MediaQuery.paddingOf(context).left).clamp(0, 8),
             top: 10 - (8 - MediaQuery.paddingOf(context).top).clamp(0, 8),
-            child: _buildTabletCommentIcon(),
+            child: _buildCornerCommentIcon(),
           ),
       ],
     );
@@ -1388,7 +1388,7 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
               right:
                   10 -
                   (8 - MediaQuery.paddingOf(this.context).right).clamp(0, 8),
-              child: _buildTabletCommentIcon(),
+              child: _buildCornerCommentIcon(),
             ),
           ],
         );
@@ -2355,9 +2355,10 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
                         ((landscapePanelHeight - landscapeGroupHeight) / 2)
                             .clamp(0.0, double.infinity);
 
-                    // 鉛筆アイコンは歯車アイコンに近い高さまで引き上げます
-                    // が、中央寄せの余白より下がることはありません。
-                    const landscapeTitleTopInset = 4.0;
+                    // 入力済みコメントは上端に近すぎないよう、基本余白に
+                    // コメントの行高1行分を追加します。縦の余白が少ない端末では、
+                    // コントロール群と重ならない位置まで自動的に寄せます。
+                    final landscapeTitleTopInset = 16.0 + titleFontSize * 1.18;
                     final landscapeTitleTop =
                         landscapeCenteringTop < landscapeTitleTopInset
                         ? landscapeCenteringTop
@@ -2376,6 +2377,7 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
                                 fontSize: titleFontSize,
                                 availableWidth: landscapeTitleAvailableWidth,
                                 maxLines: 8,
+                                showEmptyIcon: false,
                               ),
                             ),
                           ),
@@ -2496,7 +2498,7 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
                       ],
                     );
 
-                    return AnimatedPadding(
+                    final phoneLandscapeContent = AnimatedPadding(
                       duration: const Duration(milliseconds: 220),
                       curve: Curves.easeOutCubic,
                       padding: EdgeInsets.only(
@@ -2714,6 +2716,36 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
                                 ),
                         ),
                       ),
+                    );
+
+                    if (!isPhoneLandscape || _showTitle.trim().isNotEmpty) {
+                      return phoneLandscapeContent;
+                    }
+
+                    // iPad横画面と同じく、未入力時の鉛筆はコメント領域
+                    // から独立させ、右上の歯車と左右対称の位置に置きます。
+                    return Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        phoneLandscapeContent,
+                        Positioned(
+                          // 外側のSafeAreaのminimum(8)を含めて、歯車の
+                          // 余白(10)と揃えます。
+                          left:
+                              10 -
+                              (8 - MediaQuery.paddingOf(context).left).clamp(
+                                0,
+                                8,
+                              ),
+                          top:
+                              10 -
+                              (8 - MediaQuery.paddingOf(context).top).clamp(
+                                0,
+                                8,
+                              ),
+                          child: _buildCornerCommentIcon(),
+                        ),
+                      ],
                     );
                   },
                 ),
