@@ -10,6 +10,12 @@ class CurrentTimeDisplay extends StatefulWidget {
     required this.labelFontSize,
     required this.timeFontSize,
     required this.labelGap,
+    this.crossAxisAlignment = CrossAxisAlignment.center,
+    this.valueAlignment = Alignment.center,
+    this.labelColor = Colors.white70,
+    this.labelFontWeight = FontWeight.normal,
+    this.labelLetterSpacing = 0.0,
+    this.valueBoxHeightFactor = 1.25,
   });
 
   final String label;
@@ -18,6 +24,19 @@ class CurrentTimeDisplay extends StatefulWidget {
   final double labelFontSize;
   final double timeFontSize;
   final double labelGap;
+
+  // 既定は中央揃え（iPhone/デスクトップの従来表示）。iPadの新しい左寄せ
+  // レイアウトでは CrossAxisAlignment.start / Alignment.centerLeft を渡します。
+  final CrossAxisAlignment crossAxisAlignment;
+  final Alignment valueAlignment;
+  final Color labelColor;
+
+  // iPadレイアウトでは、公演時間・再開予定と揃えるため
+  // SectionDisplayStyle（lib/widgets/section_display_style.dart）の値を渡します。
+  // 既定値は従来のiPhone/デスクトップ表示のままです。
+  final FontWeight labelFontWeight;
+  final double labelLetterSpacing;
+  final double valueBoxHeightFactor;
 
   @override
   State<CurrentTimeDisplay> createState() => _CurrentTimeDisplayState();
@@ -88,20 +107,24 @@ class _CurrentTimeDisplayState extends State<CurrentTimeDisplay> {
   @override
   Widget build(BuildContext context) {
     return Column(
+      crossAxisAlignment: widget.crossAxisAlignment,
       children: [
         Text(
           widget.label,
           style: TextStyle(
-            color: Colors.white70,
+            color: widget.labelColor,
             fontSize: widget.labelFontSize,
+            fontWeight: widget.labelFontWeight,
+            letterSpacing: widget.labelLetterSpacing,
           ),
         ),
         SizedBox(height: widget.labelGap),
         SizedBox(
           width: double.infinity,
-          height: widget.timeFontSize * 1.25,
+          height: widget.timeFontSize * widget.valueBoxHeightFactor,
           child: FittedBox(
             fit: BoxFit.scaleDown,
+            alignment: widget.valueAlignment,
             child: Text(
               _format(_now),
               maxLines: 1,

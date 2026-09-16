@@ -18,6 +18,7 @@ import '../widgets/break_resume_display.dart';
 import '../widgets/current_time_display.dart';
 import '../widgets/hold_reset_button.dart';
 import '../widgets/main_controls.dart';
+import '../widgets/section_display_style.dart';
 import '../widgets/settings_sheet.dart';
 import '../widgets/show_elapsed_display.dart';
 import '../widgets/show_title.dart';
@@ -781,6 +782,7 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
     required double availableWidth,
     int maxLines = 2,
     bool showEmptyIcon = true,
+    double textRightPadding = 18,
   }) {
     final textAlign = switch (_commentAlignment) {
       CommentAlignment.left => TextAlign.left,
@@ -794,6 +796,7 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
       availableWidth: availableWidth,
       maxLines: maxLines,
       showEmptyIcon: showEmptyIcon,
+      textRightPadding: textRightPadding,
       textAlign: textAlign,
       emptyTitleLabel: _t('コメントを入力', 'Enter Comment'),
       editTitleLabel: _t('表示コメントを編集', 'Edit Display Comment'),
@@ -871,9 +874,12 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
   }
 
   // ---------------------------------------------------------------------------
-  // iPad横画面
-  // 左: 現在時刻と上端を揃えたコメント＋下部の操作ボタン
-  // 右: 現在時刻・再開予定・公演時間
+  // iPad横画面（Time Schedule系アプリと共通の視覚言語）
+  // 左(約69%): メイン情報列。上から現在時刻→公演時間（最も大きく強調）→
+  //            再開予定（常に高さを予約し、休憩中だけ中身を表示）→
+  //            操作ボタン（列の下端）。すべて左揃え・共通のリーディング
+  //            エッジで統一します。
+  // 右(約31%): コメント欄。細い縦の仕切り線で左と分離します。
   // ---------------------------------------------------------------------------
 
   Widget _buildTabletLandscapeLayout({
@@ -881,58 +887,78 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
     required double width,
     required double height,
   }) {
-    final horizontalPadding = _clamp(width * 0.040, 28, 56);
-    final verticalPadding = _clamp(height * 0.030, 18, 32);
-    final columnGap = _clamp(width * 0.035, 28, 52);
+    const dividerColor = Colors.white12;
+    const labelColor = Colors.white54;
+
+    final horizontalPadding = _clamp(width * 0.045, 32, 64);
+    final verticalPadding = _clamp(height * 0.040, 24, 40);
+    final columnGap = _clamp(width * 0.035, 28, 48);
 
     final contentWidth = width - (horizontalPadding * 2);
     final contentHeight = height - (verticalPadding * 2);
 
-    final leftWidth = (contentWidth - columnGap) * 0.45;
-    final rightWidth = (contentWidth - columnGap) * 0.55;
+    final rawMainWidth = (contentWidth - columnGap) * 0.69;
+    final rawSidebarWidth = (contentWidth - columnGap) * 0.31;
+    final rawCommentFontSize = _clamp(rawSidebarWidth * 0.075, 18, 26);
+
+    // メモ欄との境界線を、メモ文字およそ1文字分（フォントサイズ相当の
+    // 全角文字の送り幅を近似）だけ左へ動かし、メモ欄を少し広げます。
+    final boundaryShift = rawCommentFontSize;
+    final mainWidth = rawMainWidth - boundaryShift;
+    final sidebarWidth = rawSidebarWidth + boundaryShift;
 
     // 日本語の140文字を8行程度に収められる折り返し幅を確保します。
-    final commentFontSize = _clamp(leftWidth * 0.052, 20, 30);
-    const commentMaxLines = 8;
+    final commentFontSize = _clamp(sidebarWidth * 0.075, 18, 26);
+    // 入力上限は8行のまま。各入力行が折り返した場合も8行目まで
+    // 省略せず表示できるよう、描画側には最大2行分ずつ確保します。
+    const commentMaxLines = 16;
 
     final buttonHeight = _clamp(contentHeight * 0.13, 56, 84);
-    final buttonFontSize = _clamp(leftWidth * 0.090, 19, 26);
+    final buttonWidth = _clamp(mainWidth * 0.55, 280, 380);
+    final buttonFontSize = _clamp(mainWidth * 0.060, 19, 26);
     final buttonGap = _clamp(contentHeight * 0.028, 12, 24);
+    final buttonBottomGap = _clamp(contentHeight * 0.045, 32, 44);
 
-    final labelFontSize = _clamp(rightWidth * 0.050, 15, 20);
-    final labelGap = _clamp(contentHeight * 0.012, 6, 12);
-    final currentTimeFontSize = _clamp(rightWidth * 0.200, 44, 92);
-    final showTimeFontSize = _clamp(rightWidth * 0.300, 60, 140);
+    final labelFontSize = _clamp(mainWidth * 0.032, 15, 20);
+    final labelGap = _clamp(contentHeight * 0.007, 4, 8);
+    final currentTimeFontSize = _clamp(mainWidth * 0.130, 40, 64);
+    final showTimeFontSize = _clamp(mainWidth * 0.260, 84, 148);
     final blockGap = _clamp(contentHeight * 0.020, 8, 20);
 
     final isOnBreak = _isOnBreakWithEndTime;
 
-    // 右カラムのFittedBox内で中央配置される時計のラベル上端を求める。
-    // 時計自体の既存の位置は変えず、左のコメントだけ同じ高さへ置く。
-    final clockLabelPainter = TextPainter(
-      text: TextSpan(
-        text: _t('現在時刻', 'CURRENT TIME'),
-        style: DefaultTextStyle.of(
-          layoutContext,
-        ).style.copyWith(color: Colors.white70, fontSize: labelFontSize),
-      ),
-      textDirection: Directionality.of(layoutContext),
-      textScaler: MediaQuery.textScalerOf(layoutContext),
-    )..layout(maxWidth: rightWidth);
-    final clockNaturalHeight =
-        clockLabelPainter.height + labelGap + currentTimeFontSize * 1.25;
-    clockLabelPainter.dispose();
-    final clockFlex = (_showCurrentTime ? 20 : 0) + (isOnBreak ? 14 : 0) + 32;
-    final clockSlotHeight =
-        (contentHeight -
-            blockGap * ((_showCurrentTime ? 1 : 0) + (isOnBreak ? 1 : 0))) *
-        20 /
-        clockFlex;
-    final clockLabelTop = _showCurrentTime
-        ? ((clockSlotHeight - clockNaturalHeight) / 2).clamp(0.0, contentHeight)
-        : 40.0;
-    // ShowTitle内のテキスト上余白12pxを相殺する。
-    final commentTop = clockLabelTop - 12;
+    // 再開予定は公演時間の下に常に同じ高さのスロットとして予約し
+    // （休憩中でなくても高さは変わらず、中身だけ非表示にする）、休憩の
+    // 開始・終了で現在時刻・公演時間の位置やサイズが変化しないように
+    // します。現在時刻・公演時間・再開予定はいずれも「ラベル→値」の
+    // 縦積みパターンで統一します。数字のフォントサイズも現在時刻と
+    // 再開予定で完全に揃えます。
+    final resumeTimeFontSize = currentTimeFontSize;
+    final resumeAreaHeight =
+        (labelFontSize * 1.3) +
+        labelGap +
+        (resumeTimeFontSize * SectionDisplayStyle.valueBoxHeightFactor);
+    // 公演時間タイマーの直下（再開予定まで）は、他のブロック間より
+    // 詰めた間隔にします。
+    final resumeGap = _clamp(blockGap * 0.2, 3, 5);
+
+    // 現在時刻→公演時間、公演時間→再開予定の間隔をそれぞれ約5mm
+    // 詰めます。iPad(A16, 10.9インチ/11インチ級, 論理解像度換算で
+    // 約5.2pt/mm)を基準に、5mm ≒ 26ptとして計算しています。現在時刻
+    // 自体の位置・サイズはここでは変更していません。
+    const double gapReductionStep = 26.0;
+
+    // 公演時間の自然な高さ（ラベル1行＋間隔＋ShowElapsedDisplay本体）。
+    // Align.centerで画面（メイン列の時計エリア）に対して常に垂直中央に
+    // 配置するため、再開予定の縦位置を求めるのにこの値を使います。
+    final showTimeNaturalHeight =
+        labelFontSize * 1.2 +
+        labelGap +
+        showTimeFontSize * SectionDisplayStyle.valueBoxHeightFactor;
+
+    // コメント欄の先頭は現在時刻のラベル上端と高さを揃えます
+    // （ShowTitle内のテキスト上余白12pxを相殺）。
+    final commentTop = (_showCurrentTime ? 0.0 : 40.0) - 12;
 
     final controlsAreVisible =
         _controlsVisible &&
@@ -941,156 +967,184 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
         !_isAboutOpen &&
         !_isBreakDialogOpen;
 
-    final leftColumn = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(
-          child: Stack(
-            clipBehavior: Clip.none,
+    final currentTimeDisplay = _showCurrentTime
+        ? Align(
+            key: const ValueKey('tablet-landscape-current-time'),
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: mainWidth,
+              child: CurrentTimeDisplay(
+                label: _t('現在時刻', 'CURRENT TIME'),
+                showSeconds: _showCurrentSeconds,
+                use24Hour: _use24Hour,
+                labelFontSize: labelFontSize,
+                timeFontSize: currentTimeFontSize,
+                labelGap: labelGap,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                valueAlignment: Alignment.centerLeft,
+                labelColor: labelColor,
+                labelFontWeight: SectionDisplayStyle.labelFontWeight,
+                labelLetterSpacing: SectionDisplayStyle.labelLetterSpacing,
+                valueBoxHeightFactor: SectionDisplayStyle.valueBoxHeightFactor,
+              ),
+            ),
+          )
+        : const SizedBox.shrink();
+
+    final showTimeDisplay = Transform.translate(
+      // 現在時刻との間隔を約5mm詰めるため、本来の中央揃え位置から
+      // gapReductionStep分だけ上へ描画位置をずらします（現在時刻自体は
+      // 動きません）。
+      offset: const Offset(0, -gapReductionStep),
+      child: Align(
+        key: const ValueKey('tablet-landscape-show-time'),
+        alignment: Alignment.centerLeft,
+        child: SizedBox(
+          width: mainWidth,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Positioned(
-                top: commentTop,
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.topCenter,
-                  child: SizedBox(
-                    key: const ValueKey('tablet-landscape-comment'),
-                    width: leftWidth,
-                    child: _buildShowTitle(
-                      fontSize: commentFontSize,
-                      availableWidth: leftWidth,
-                      maxLines: commentMaxLines,
-                      showEmptyIcon: false,
-                    ),
-                  ),
+              Text(
+                _t('公演時間', 'SHOW TIME'),
+                style: SectionDisplayStyle.label(
+                  fontSize: labelFontSize,
+                  color: labelColor,
                 ),
+              ),
+              SizedBox(height: labelGap),
+              ShowElapsedDisplay(
+                elapsed: _timerController.elapsed,
+                color: _showTimeColor,
+                fontSize: showTimeFontSize,
+                // 下端をボックスの下端に揃え、値ボックス内の余白を
+                // ラベル側だけに寄せることで、再開予定との間隔が
+                // 見かけの余白の影響を受けず詰まって見えるようにします。
+                alignment: Alignment.bottomLeft,
+                boxHeightFactor: SectionDisplayStyle.valueBoxHeightFactor,
               ),
             ],
           ),
         ),
-
-        SizedBox(
-          key: const ValueKey('tablet-landscape-gap-comment-button'),
-          height: buttonGap,
-        ),
-
-        SizedBox(
-          key: const ValueKey('tablet-landscape-button'),
-          height: buttonHeight,
-          child: AnimatedSwitcher(
-            duration: Duration.zero,
-            child: MainControls(
-              status: _timerController.status,
-              controlsVisible: controlsAreVisible,
-              width: leftWidth,
-              height: buttonHeight,
-              fontSize: buttonFontSize,
-              onStart: _startShowTime,
-              onPause: _pauseShowTime,
-              onResume: _resumeShowTime,
-              breakFeatureEnabled: _breakFeatureEnabled,
-              onStartBreak: () {
-                unawaited(_startBreakFlow());
-              },
-              onResumeFromBreakNow: _resumeFromBreakNow,
-              startLabel: _t('スタート', 'START'),
-              pauseLabel: _t('一時停止', 'PAUSE'),
-              resumeLabel: _t('再開', 'RESUME'),
-              breakLabel: _t('休憩', 'Start Break'),
-              resumeFromBreakLabel: _t('今すぐ再開', 'Resume Now'),
-              resetButton: HoldResetButton(
-                width: (leftWidth - 12) / 2,
-                height: buttonHeight,
-                fontSize: buttonFontSize,
-                onReset: _resetShowTime,
-                resetLabel: _t('リセット', 'RESET'),
-                holdLabel: _t('ホールド', 'HOLD'),
-              ),
-            ),
-          ),
-        ),
-      ],
+      ),
     );
 
-    final rightColumn = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (_showCurrentTime) ...[
-          Expanded(
-            key: const ValueKey('tablet-landscape-current-time'),
-            flex: 20,
-            child: FittedBox(
+    final resumeDisplay = Positioned(
+      key: const ValueKey('tablet-landscape-resume'),
+      left: 0,
+      width: mainWidth,
+      // 公演時間がgapReductionStep分上へ移動したのに追従しつつ、
+      // 公演時間→再開予定の間隔もさらにgapReductionStep分（合計約
+      // 10mm＝5mm×2）詰めます。今すぐ再開ボタンの位置はここでは
+      // 一切参照していないため動きません。
+      top:
+          (contentHeight / 2) +
+          (showTimeNaturalHeight / 2) +
+          resumeGap -
+          (gapReductionStep * 2),
+      height: resumeAreaHeight,
+      child: !isOnBreak
+          ? const SizedBox.shrink()
+          : FittedBox(
               fit: BoxFit.scaleDown,
-              child: SizedBox(
-                width: rightWidth,
-                child: CurrentTimeDisplay(
-                  label: _t('現在時刻', 'CURRENT TIME'),
-                  showSeconds: _showCurrentSeconds,
-                  use24Hour: _use24Hour,
-                  labelFontSize: labelFontSize,
-                  timeFontSize: currentTimeFontSize,
-                  labelGap: labelGap,
-                ),
-              ),
-            ),
-          ),
-          SizedBox(
-            key: const ValueKey('tablet-landscape-gap-after-current-time'),
-            height: blockGap,
-          ),
-        ],
-
-        if (isOnBreak) ...[
-          Expanded(
-            key: const ValueKey('tablet-landscape-resume'),
-            flex: 14,
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
               child: BreakResumeDisplay(
                 resumeAt: _breakEndsAt!,
                 use24Hour: _use24Hour,
                 isEndingSoon: _isBreakEndingSoon,
                 label: _t('再開予定', 'RESUMES AT'),
                 labelFontSize: labelFontSize,
-                timeFontSize: currentTimeFontSize * 0.58,
+                timeFontSize: resumeTimeFontSize,
                 labelGap: labelGap,
-                maxWidth: rightWidth,
+                maxWidth: mainWidth,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                labelTextAlign: TextAlign.left,
+                valueAlignment: Alignment.centerLeft,
+                labelColor: labelColor,
+                valueFontWeight: SectionDisplayStyle.valueFontWeight,
+                valueBoxHeightFactor: SectionDisplayStyle.valueBoxHeightFactor,
+              ),
+            ),
+    );
+
+    final mainColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [currentTimeDisplay, showTimeDisplay, resumeDisplay],
+          ),
+        ),
+        SizedBox(
+          key: const ValueKey('tablet-landscape-gap-clock-button'),
+          height: buttonGap,
+        ),
+        Align(
+          key: const ValueKey('tablet-landscape-button'),
+          alignment: Alignment.center,
+          child: SizedBox(
+            width: buttonWidth,
+            height: buttonHeight,
+            child: AnimatedSwitcher(
+              duration: Duration.zero,
+              child: MainControls(
+                status: _timerController.status,
+                controlsVisible: controlsAreVisible,
+                width: buttonWidth,
+                height: buttonHeight,
+                fontSize: buttonFontSize,
+                onStart: _startShowTime,
+                onPause: _pauseShowTime,
+                onResume: _resumeShowTime,
+                breakFeatureEnabled: _breakFeatureEnabled,
+                onStartBreak: () {
+                  unawaited(_startBreakFlow());
+                },
+                onResumeFromBreakNow: _resumeFromBreakNow,
+                startLabel: _t('スタート', 'START'),
+                pauseLabel: _t('一時停止', 'PAUSE'),
+                resumeLabel: _t('再開', 'RESUME'),
+                breakLabel: _t('休憩', 'Start Break'),
+                resumeFromBreakLabel: _t('今すぐ再開', 'Resume Now'),
+                resetButton: HoldResetButton(
+                  width: (buttonWidth - 12) / 2,
+                  height: buttonHeight,
+                  fontSize: buttonFontSize,
+                  onReset: _resetShowTime,
+                  resetLabel: _t('リセット', 'RESET'),
+                  holdLabel: _t('ホールド', 'HOLD'),
+                ),
               ),
             ),
           ),
-          SizedBox(
-            key: const ValueKey('tablet-landscape-gap-after-resume'),
-            height: blockGap,
-          ),
-        ],
+        ),
+        SizedBox(
+          key: const ValueKey('tablet-landscape-button-bottom-gap'),
+          height: buttonBottomGap,
+        ),
+      ],
+    );
 
-        Expanded(
-          key: const ValueKey('tablet-landscape-show-time'),
-          flex: 32,
+    final sidebar = Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned(
+          top: commentTop,
+          left: 0,
+          right: 0,
+          bottom: 0,
           child: FittedBox(
             fit: BoxFit.scaleDown,
+            alignment: Alignment.topLeft,
             child: SizedBox(
-              width: rightWidth,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    _t('公演時間', 'SHOW TIME'),
-                    style: TextStyle(
-                      color: Colors.white70,
-                      fontSize: labelFontSize,
-                    ),
-                  ),
-                  SizedBox(height: labelGap),
-                  ShowElapsedDisplay(
-                    elapsed: _timerController.elapsed,
-                    color: _showTimeColor,
-                    fontSize: showTimeFontSize,
-                  ),
-                ],
+              key: const ValueKey('tablet-landscape-comment'),
+              width: sidebarWidth,
+              child: _buildShowTitle(
+                fontSize: commentFontSize,
+                availableWidth: sidebarWidth,
+                maxLines: commentMaxLines,
+                showEmptyIcon: false,
               ),
             ),
           ),
@@ -1109,16 +1163,33 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SizedBox(width: leftWidth, child: leftColumn),
-              SizedBox(width: columnGap),
-              SizedBox(width: rightWidth, child: rightColumn),
+              SizedBox(
+                key: const ValueKey('tablet-landscape-main-column'),
+                width: mainWidth,
+                child: mainColumn,
+              ),
+              SizedBox(
+                width: columnGap,
+                child: Center(
+                  child: Container(
+                    key: const ValueKey('tablet-landscape-divider'),
+                    width: 1,
+                    color: dividerColor,
+                  ),
+                ),
+              ),
+              SizedBox(
+                key: const ValueKey('tablet-landscape-sidebar'),
+                width: sidebarWidth,
+                child: sidebar,
+              ),
             ],
           ),
         ),
         if (_showTitle.trim().isEmpty)
           Positioned(
-            // 外側のSafeAreaのminimum(8)を含めて歯車の余白(10)と揃える。
-            left: 10 - (8 - MediaQuery.paddingOf(context).left).clamp(0, 8),
+            // サイドバー左端に鉛筆を置き、右上の歯車とは別の位置にします。
+            left: horizontalPadding + mainWidth + columnGap - 4,
             top: 10 - (8 - MediaQuery.paddingOf(context).top).clamp(0, 8),
             child: _buildCornerCommentIcon(),
           ),
@@ -1127,50 +1198,110 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
   }
 
   // ---------------------------------------------------------------------------
-  // 縦画面共通レイアウト（iPhone縦・iPad縦で共有）
-  // 現在時刻 → 再開予定専用の固定高領域 → 公演時間 → コメント（下寄せ・
-  // 上限付き） → 操作ボタン
-  // Widget構成そのものは共通化し、寸法・文字サイズ・コメント行数など
-  // 端末ごとに変わる値だけを呼び出し側から渡します。ボタンは固定サイズの
-  // 非フレキシブル要素として最後に確保し、コメントはExpanded+
-  // ConstrainedBox(maxHeight)で上限付き（かつ極端に低いウィンドウでも
-  // 溢れない）にすることで、コメントの有無・長さに関わらずボタン位置が
-  // 動かないようにしています。
-  //
-  // 現在時刻・公演時間の位置固定: 再開予定は現在時刻と公演時間の間に
-  // 常に同じ高さ（resumeAreaHeight）のSizedBoxとして予約し、休憩中だけ
-  // その中身を描画します。中身が無いときはchildをnull（=SizedBox.shrink
-  // ではなく本当に何もない）にすることで、アクセシビリティツリーに
-  // 不要な非表示テキストを残しません。この領域の有無で現在時刻・公演時間
-  // 側のflex構成が変化しないため、休憩の開始・終了で時計位置が動きません。
+  // iPad縦画面（Time Schedule系アプリと共通の視覚言語）
+  // 単一のリーディングエッジに左揃え: 現在時刻 → 公演時間（最も大きく
+  // 強調） → 再開予定（常に高さを予約し、休憩中だけ中身を表示） →
+  // 細い横の仕切り線 → コメント（最大16行）。操作ボタンは下部中央に
+  // 従来どおりの安全マージンで固定します。
   // ---------------------------------------------------------------------------
 
-  Widget _buildPortraitLayout({
-    required String keyPrefix,
-    required double horizontalPadding,
-    required double topPadding,
-    required double bottomPadding,
-    required double contentWidth,
-    required double labelFontSize,
-    required double labelGap,
-    required double currentTimeFontSize,
-    required double showTimeFontSize,
-    required double blockGap,
-    required double commentFontSize,
-    required int commentMaxLines,
-    required double commentMaxHeight,
-    required double commentGap,
-    required double buttonWidth,
-    required double buttonHeight,
-    required double buttonFontSize,
-    required double buttonTopGap,
-    required int clockGroupFlex,
-    required int commentFlex,
-    required int currentTimeFlex,
-    required int showTimeFlex,
-    bool externalEmptyCommentIcon = false,
+  Widget _buildTabletPortraitLayout({
+    required double width,
+    required double height,
   }) {
+    const dividerColor = Colors.white12;
+    const labelColor = Colors.white54;
+
+    final horizontalPadding = _clamp(width * 0.060, 32, 72);
+    final topPadding = _clamp(height * 0.035, 20, 40);
+    // iPhoneと同じようにホームインジケータから十分離して配置します。
+    final bottomPadding = _clamp(height * 0.065, 60, 88);
+
+    final contentWidth = width - (horizontalPadding * 2);
+
+    final labelFontSize = _clamp(contentWidth * 0.026, 16, 22);
+    final labelGap = _clamp(height * 0.003, 3, 5);
+    final currentTimeFontSize = _clamp(contentWidth * 0.110, 44, 64);
+    // 公演時間は縦画面で最も大きく強調する主役の要素です。
+    final showTimeFontSize = _clamp(contentWidth * 0.260, 110, 180);
+    final blockGap = _clamp(height * 0.016, 12, 22);
+    // 公演時間タイマーの直下（再開予定スロットまで）は、他のブロック間
+    // より詰めた間隔にします。
+    final showTimeToResumeGap = _clamp(blockGap * 0.25, 3, 6);
+    // 公演時間タイマーの値ボックスは下端揃え（再開予定との間隔を詰める
+    // ため）にしているので、余白係数を横画面より少し小さくすることで
+    // 「公演時間」ラベルから数字までの間隔（＝ボックス上端の余白）も
+    // 詰めます。横画面はこの対象外（現状のバランスを維持）です。
+    const showTimeBoxHeightFactor = 1.14;
+
     final isOnBreak = _isOnBreakWithEndTime;
+
+    // 再開予定は公演時間の下に常に同じ高さで予約し（休憩でなくても
+    // 高さは変わらず、中身だけ非表示にする）、休憩の開始・終了で
+    // 現在時刻・公演時間・コメント・ボタンの位置が動きません。数字の
+    // フォントサイズも現在時刻と再開予定で完全に揃えます。
+    final resumeTimeFontSize = currentTimeFontSize;
+    final resumeAreaHeight =
+        (labelFontSize * 1.3) +
+        labelGap +
+        (resumeTimeFontSize * SectionDisplayStyle.valueBoxHeightFactor);
+
+    final dividerGap = _clamp(height * 0.014, 10, 18);
+
+    // 「表示コメントを編集」ダイアログの入力欄と同じ文字サイズに揃えます
+    // （_ShowCommentEditDialogStateのpreviewFontSize・isTablet分岐と同じ式）。
+    // ダイアログはMediaQuery.of(context).size（画面全体の論理サイズ）を
+    // 基準にしているため、SafeAreaで狭められたLayoutBuilderのwidthでは
+    // なく、こちらも画面全体の幅を使って揃えます。縦画面ではFittedBoxに
+    // よる自動縮小をやめ、常にこのサイズで表示し、収まりきらない分は
+    // 下のcommentMaxLinesで行数を減らして対応します。
+    final commentFontSize = _clamp(
+      MediaQuery.sizeOf(context).width * 0.032,
+      22,
+      32,
+    );
+
+    final buttonHeight = _clamp(height * 0.075, 60, 84);
+    final buttonWidth = _clamp(width * 0.65, 320, 680);
+    final buttonFontSize = _clamp(contentWidth * 0.045, 22, 30);
+    final buttonTopGap = _clamp(height * 0.020, 16, 26);
+
+    // コメント欄の上端（鉛筆アイコンの位置決めに使用）。ここまでの要素は
+    // すべて固定高さのため、LayoutBuilderなしで解析的に求まります。
+    final naturalHeightAboveComment =
+        topPadding +
+        (_showCurrentTime
+            ? labelFontSize * 1.2 +
+                  labelGap +
+                  currentTimeFontSize *
+                      SectionDisplayStyle.valueBoxHeightFactor +
+                  blockGap
+            : 0) +
+        labelFontSize * 1.2 +
+        labelGap +
+        showTimeFontSize * showTimeBoxHeightFactor +
+        showTimeToResumeGap +
+        resumeAreaHeight +
+        dividerGap +
+        1 +
+        dividerGap;
+
+    // コメント欄（Expanded）に実際に使える高さ。naturalHeightAboveComment
+    // にはtopPaddingが含まれているため、ここではbottomPaddingとボタン分
+    // だけを追加で差し引きます。文字サイズは固定のまま、収まる行数だけを
+    // _resolveCommentMaxLinesで決め、自動縮小は行いません。
+    final availableCommentHeight =
+        height -
+        naturalHeightAboveComment -
+        buttonTopGap -
+        buttonHeight -
+        bottomPadding;
+
+    final commentMaxLines = _resolveCommentMaxLines(
+      candidates: const [16, 14, 12, 10, 8, 6, 4, 2, 1],
+      fontSize: commentFontSize,
+      availableHeight: availableCommentHeight,
+    );
 
     final controlsAreVisible =
         _controlsVisible &&
@@ -1178,173 +1309,6 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
         !_isSettingsOpen &&
         !_isAboutOpen &&
         !_isBreakDialogOpen;
-
-    final resumeTimeFontSize = currentTimeFontSize * 0.58;
-    // ラベル1行＋ラベルとの間隔＋時刻表示（BreakResumeDisplay内部の
-    // SizedBox(height: timeFontSize*1.2)と同じ倍率）に収まる高さ。
-    final resumeAreaHeight =
-        (labelFontSize * 1.3) + labelGap + (resumeTimeFontSize * 1.2);
-
-    final clockGroupChildren = <Widget>[
-      if (_showCurrentTime) ...[
-        Expanded(
-          key: ValueKey('$keyPrefix-current-time'),
-          flex: currentTimeFlex,
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: SizedBox(
-              width: contentWidth,
-              child: CurrentTimeDisplay(
-                label: _t('現在時刻', 'CURRENT TIME'),
-                showSeconds: _showCurrentSeconds,
-                use24Hour: _use24Hour,
-                labelFontSize: labelFontSize,
-                timeFontSize: currentTimeFontSize,
-                labelGap: labelGap,
-              ),
-            ),
-          ),
-        ),
-        SizedBox(
-          key: ValueKey('$keyPrefix-gap-after-current-time'),
-          height: blockGap,
-        ),
-      ],
-
-      SizedBox(
-        key: ValueKey('$keyPrefix-resume-area'),
-        height: resumeAreaHeight,
-        child: !isOnBreak
-            ? null
-            : FittedBox(
-                fit: BoxFit.scaleDown,
-                child: BreakResumeDisplay(
-                  resumeAt: _breakEndsAt!,
-                  use24Hour: _use24Hour,
-                  isEndingSoon: _isBreakEndingSoon,
-                  label: _t('再開予定', 'RESUMES AT'),
-                  labelFontSize: labelFontSize,
-                  timeFontSize: resumeTimeFontSize,
-                  labelGap: labelGap,
-                  maxWidth: contentWidth,
-                ),
-              ),
-      ),
-      SizedBox(key: ValueKey('$keyPrefix-gap-after-resume'), height: blockGap),
-
-      Expanded(
-        key: ValueKey('$keyPrefix-show-time'),
-        flex: showTimeFlex,
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: SizedBox(
-            width: contentWidth,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  _t('公演時間', 'SHOW TIME'),
-                  style: TextStyle(
-                    color: Colors.white70,
-                    fontSize: labelFontSize,
-                  ),
-                ),
-                SizedBox(height: labelGap),
-                ShowElapsedDisplay(
-                  elapsed: _timerController.elapsed,
-                  color: _showTimeColor,
-                  fontSize: showTimeFontSize,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    ];
-
-    final children = <Widget>[
-      Expanded(
-        key: ValueKey('$keyPrefix-clock-group'),
-        flex: clockGroupFlex,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: clockGroupChildren,
-        ),
-      ),
-
-      SizedBox(
-        key: ValueKey('$keyPrefix-gap-before-comment'),
-        height: commentGap,
-      ),
-
-      // コメントはExpanded（tight）で包み、常に同じflex比率の高さを
-      // 確保します。中の見え方（未入力時の鉛筆アイコン／入力済み
-      // テキスト）が変わってもこの外枠の高さは変化しないため、
-      // 入力の有無でボタンや時計の位置が動きません。
-      Expanded(
-        key: ValueKey('$keyPrefix-comment-slot'),
-        flex: commentFlex,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: commentMaxHeight),
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.topCenter,
-            child: SizedBox(
-              key: ValueKey('$keyPrefix-comment'),
-              width: contentWidth,
-              child: _buildShowTitle(
-                fontSize: commentFontSize,
-                availableWidth: contentWidth,
-                maxLines: commentMaxLines,
-                showEmptyIcon: !externalEmptyCommentIcon,
-              ),
-            ),
-          ),
-        ),
-      ),
-
-      SizedBox(
-        key: ValueKey('$keyPrefix-gap-before-button'),
-        height: buttonTopGap,
-      ),
-
-      SizedBox(
-        key: ValueKey('$keyPrefix-button'),
-        width: buttonWidth,
-        height: buttonHeight,
-        child: AnimatedSwitcher(
-          duration: Duration.zero,
-          child: MainControls(
-            status: _timerController.status,
-            controlsVisible: controlsAreVisible,
-            width: buttonWidth,
-            height: buttonHeight,
-            fontSize: buttonFontSize,
-            onStart: _startShowTime,
-            onPause: _pauseShowTime,
-            onResume: _resumeShowTime,
-            breakFeatureEnabled: _breakFeatureEnabled,
-            onStartBreak: () {
-              unawaited(_startBreakFlow());
-            },
-            onResumeFromBreakNow: _resumeFromBreakNow,
-            startLabel: _t('スタート', 'START'),
-            pauseLabel: _t('一時停止', 'PAUSE'),
-            resumeLabel: _t('再開', 'RESUME'),
-            breakLabel: _t('休憩', 'Start Break'),
-            resumeFromBreakLabel: _t('今すぐ再開', 'Resume Now'),
-            resetButton: HoldResetButton(
-              width: (buttonWidth - 12) / 2,
-              height: buttonHeight,
-              fontSize: buttonFontSize,
-              onReset: _resetShowTime,
-              resetLabel: _t('リセット', 'RESET'),
-              holdLabel: _t('ホールド', 'HOLD'),
-            ),
-          ),
-        ),
-      ),
-    ];
 
     final content = Padding(
       padding: EdgeInsets.fromLTRB(
@@ -1353,220 +1317,268 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
         horizontalPadding,
         bottomPadding,
       ),
-      // クロス軸はcenter: 時計グループ・コメントは内部のSizedBox(width:
-      // contentWidth)でcontentWidth幅を確保しつつ、ボタンだけはそれより
-      // 狭いbuttonWidthで中央寄せにします。
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: children,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (_showCurrentTime) ...[
+            SizedBox(
+              key: const ValueKey('tablet-portrait-current-time'),
+              width: contentWidth,
+              child: CurrentTimeDisplay(
+                label: _t('現在時刻', 'CURRENT TIME'),
+                showSeconds: _showCurrentSeconds,
+                use24Hour: _use24Hour,
+                labelFontSize: labelFontSize,
+                timeFontSize: currentTimeFontSize,
+                labelGap: labelGap,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                valueAlignment: Alignment.centerLeft,
+                labelColor: labelColor,
+                labelFontWeight: SectionDisplayStyle.labelFontWeight,
+                labelLetterSpacing: SectionDisplayStyle.labelLetterSpacing,
+                valueBoxHeightFactor: SectionDisplayStyle.valueBoxHeightFactor,
+              ),
+            ),
+            SizedBox(height: blockGap),
+          ],
+
+          SizedBox(
+            key: const ValueKey('tablet-portrait-show-time'),
+            width: contentWidth,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _t('公演時間', 'SHOW TIME'),
+                  style: SectionDisplayStyle.label(
+                    fontSize: labelFontSize,
+                    color: labelColor,
+                  ),
+                ),
+                SizedBox(height: labelGap),
+                ShowElapsedDisplay(
+                  elapsed: _timerController.elapsed,
+                  color: _showTimeColor,
+                  fontSize: showTimeFontSize,
+                  alignment: Alignment.centerLeft,
+                  // 固定高さのボックスをやめ、数字の自然な高さで表示します。
+                  // 見えない余白がゼロになるため、ラベル→数字の間隔は
+                  // labelGapのみで決まり、数字→再開予定の間隔は
+                  // showTimeToResumeGapのみで決まります（どちらも
+                  // 数字のフォントサイズの影響を受けません）。
+                  constrainHeight: false,
+                ),
+              ],
+            ),
+          ),
+
+          SizedBox(height: showTimeToResumeGap),
+
+          SizedBox(
+            key: const ValueKey('tablet-portrait-resume-area'),
+            width: contentWidth,
+            height: resumeAreaHeight,
+            child: !isOnBreak
+                ? null
+                : FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: BreakResumeDisplay(
+                      resumeAt: _breakEndsAt!,
+                      use24Hour: _use24Hour,
+                      isEndingSoon: _isBreakEndingSoon,
+                      label: _t('再開予定', 'RESUMES AT'),
+                      labelFontSize: labelFontSize,
+                      timeFontSize: resumeTimeFontSize,
+                      labelGap: labelGap,
+                      maxWidth: contentWidth,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      labelTextAlign: TextAlign.left,
+                      valueAlignment: Alignment.centerLeft,
+                      labelColor: labelColor,
+                      valueFontWeight: SectionDisplayStyle.valueFontWeight,
+                      valueBoxHeightFactor:
+                          SectionDisplayStyle.valueBoxHeightFactor,
+                    ),
+                  ),
+          ),
+
+          SizedBox(height: dividerGap),
+          Container(
+            key: const ValueKey('tablet-portrait-divider'),
+            width: contentWidth,
+            height: 1,
+            color: dividerColor,
+          ),
+          SizedBox(height: dividerGap),
+
+          // コメントはExpanded（tight）で包み、常に同じ高さを確保します。
+          // 中の見え方（未入力時は空／入力済みはテキスト）が変わっても
+          // この外枠の高さは変化しないため、入力の有無でボタン位置が
+          // 動きません。
+          //
+          // 文字サイズは「表示コメントを編集」ダイアログの入力欄と常に
+          // 同じ（commentFontSize）です。以前はFittedBox(BoxFit.scaleDown)
+          // で縦横同じ比率に縮小していましたが、16行分の予約高さが実際に
+          // 使える高さを超えるたびに文字が編集欄より小さく見えてしまう
+          // 問題がありました。今は文字サイズを固定し、代わりに収まる行数
+          // （commentMaxLines）だけをあらかじめ計算して渡すことで、
+          // 自動縮小せずに長い行はTextの折り返し（softWrap）で表示します。
+          Expanded(
+            key: const ValueKey('tablet-portrait-comment-slot'),
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: SizedBox(
+                key: const ValueKey('tablet-portrait-comment'),
+                width: contentWidth,
+                child: _buildShowTitle(
+                  fontSize: commentFontSize,
+                  availableWidth: contentWidth,
+                  maxLines: commentMaxLines,
+                  showEmptyIcon: false,
+                ),
+              ),
+            ),
+          ),
+
+          SizedBox(height: buttonTopGap),
+
+          Align(
+            key: const ValueKey('tablet-portrait-button'),
+            alignment: Alignment.center,
+            child: SizedBox(
+              width: buttonWidth,
+              height: buttonHeight,
+              child: AnimatedSwitcher(
+                duration: Duration.zero,
+                child: MainControls(
+                  status: _timerController.status,
+                  controlsVisible: controlsAreVisible,
+                  width: buttonWidth,
+                  height: buttonHeight,
+                  fontSize: buttonFontSize,
+                  onStart: _startShowTime,
+                  onPause: _pauseShowTime,
+                  onResume: _resumeShowTime,
+                  breakFeatureEnabled: _breakFeatureEnabled,
+                  onStartBreak: () {
+                    unawaited(_startBreakFlow());
+                  },
+                  onResumeFromBreakNow: _resumeFromBreakNow,
+                  startLabel: _t('スタート', 'START'),
+                  pauseLabel: _t('一時停止', 'PAUSE'),
+                  resumeLabel: _t('再開', 'RESUME'),
+                  breakLabel: _t('休憩', 'Start Break'),
+                  resumeFromBreakLabel: _t('今すぐ再開', 'Resume Now'),
+                  resetButton: HoldResetButton(
+                    width: (buttonWidth - 12) / 2,
+                    height: buttonHeight,
+                    fontSize: buttonFontSize,
+                    onReset: _resetShowTime,
+                    resetLabel: _t('リセット', 'RESET'),
+                    holdLabel: _t('ホールド', 'HOLD'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
 
-    if (!externalEmptyCommentIcon || _showTitle.trim().isNotEmpty) {
+    if (_showTitle.trim().isNotEmpty) {
       return content;
     }
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final flexibleHeight =
-            constraints.maxHeight -
-            topPadding -
-            bottomPadding -
-            commentGap -
-            buttonTopGap -
-            buttonHeight;
-        final commentTop =
-            topPadding +
-            commentGap +
-            flexibleHeight * clockGroupFlex / (clockGroupFlex + commentFlex);
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            content,
-            Positioned(
-              top: commentTop - 64,
-              right:
-                  10 -
-                  (8 - MediaQuery.paddingOf(this.context).right).clamp(0, 8),
-              child: _buildCornerCommentIcon(),
-            ),
-          ],
-        );
-      },
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        content,
+        Positioned(
+          top: naturalHeightAboveComment + 2,
+          right: horizontalPadding - 6,
+          child: _buildCornerCommentIcon(),
+        ),
+      ],
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // iPad縦画面
-  // 現在時刻 → 再開予定 → 公演時間 → コメント（下寄せ・上限付き） → 操作ボタン
-  // ---------------------------------------------------------------------------
+  // iPadと同じ情報順序・左揃え。休憩予定の領域を常に予約し、
+  // 縦画面では下に、横画面では右にコメントを配置します。
+  Widget _buildPhoneLayout({required double width, required double height}) {
+    final landscape = width > height;
+    final prefix = landscape ? 'phone-landscape' : 'phone-portrait';
+    final horizontalPadding = _clamp(width * 0.045, 16, 32);
+    final topPadding = landscape ? 12.0 : 28.0;
+    final bottomPadding = landscape ? 12.0 : 28.0;
+    final contentWidth = width - horizontalPadding * 2;
+    final columnGap = landscape ? 24.0 : 0.0;
+    final mainWidth = landscape
+        ? (contentWidth - columnGap) * 0.64
+        : contentWidth;
+    // 右上の歯車アイコンの列に近い位置までメモ欄の右端を広げるため、
+    // 横画面だけ右側の外側余白をhorizontalPaddingより小さくします。
+    // ボタン幅・仕切り線の位置はmainWidth基準のままなので動きません。
+    const landscapeRightPadding = 10.0;
+    final sidebarWidth = landscape
+        ? width -
+              horizontalPadding -
+              mainWidth -
+              columnGap -
+              landscapeRightPadding
+        : contentWidth - mainWidth - columnGap;
+    final buttonHeight = landscape ? 48.0 : 58.0;
+    final buttonWidth = _clamp(
+      mainWidth * 0.86,
+      240,
+      330,
+    ).clamp(0.0, mainWidth);
+    final buttonFontSize = landscape ? 18.0 : 20.0;
+    final buttonGap = landscape ? 8.0 : 16.0;
+    final labelFontSize = landscape ? 12.0 : 14.0;
+    const labelGap = 3.0;
+    final currentTimeFontSize = landscape
+        ? 32.0
+        : _clamp(mainWidth * 0.14, 40, 52);
+    final showTimeFontSize = landscape
+        ? _clamp(mainWidth * 0.21, 56, 84)
+        : _clamp(mainWidth * 0.26, 72, 100);
+    final blockGap = landscape ? 6.0 : 12.0;
+    const showResumeGap = 3.0;
 
-  Widget _buildTabletPortraitLayout({
-    required double width,
-    required double height,
-  }) {
-    final horizontalPadding = _clamp(width * 0.055, 28, 64);
-    final topPadding = _clamp(height * 0.025, 16, 32);
-    final bottomPadding = _clamp(height * 0.020, 16, 28);
-
-    final contentWidth = width - (horizontalPadding * 2);
-
-    final commentFontSize = _clamp(contentWidth * 0.040, 26, 34);
-    const commentMaxLines = 8;
-
-    // コメント領域の高さの上限。時計グループ（現在時刻・再開予定・公演
-    // 時間）を主役にするため、コメントは下部に小さくまとめます。
-    // Expanded(flex)で包むため、これより低いウィンドウでも溢れません。
-    final commentMaxHeight = _clamp(height * 0.30, 240, 360);
-
-    final labelFontSize = _clamp(contentWidth * 0.026, 16, 22);
-    final labelGap = _clamp(height * 0.008, 6, 12);
-    final currentTimeFontSize = _clamp(contentWidth * 0.160, 56, 100);
-    final showTimeFontSize = _clamp(contentWidth * 0.220, 80, 160);
-    final blockGap = _clamp(height * 0.014, 8, 22);
-
-    final buttonHeight = _clamp(height * 0.075, 60, 84);
-    final buttonWidth = _clamp(width * 0.65, 320, 680);
-    final buttonFontSize = _clamp(contentWidth * 0.045, 22, 30);
-    final buttonTopGap = _clamp(height * 0.022, 14, 28);
-
-    return _buildPortraitLayout(
-      keyPrefix: 'tablet-portrait',
-      externalEmptyCommentIcon: true,
-      horizontalPadding: horizontalPadding,
-      topPadding: topPadding,
-      bottomPadding: bottomPadding,
-      contentWidth: contentWidth,
-      labelFontSize: labelFontSize,
-      labelGap: labelGap,
-      currentTimeFontSize: currentTimeFontSize,
-      showTimeFontSize: showTimeFontSize,
-      blockGap: blockGap,
-      commentFontSize: commentFontSize,
-      commentMaxLines: commentMaxLines,
-      commentMaxHeight: commentMaxHeight,
-      commentGap: blockGap,
-      buttonWidth: buttonWidth,
-      buttonHeight: buttonHeight,
-      buttonFontSize: buttonFontSize,
-      buttonTopGap: buttonTopGap,
-      clockGroupFlex: 7,
-      commentFlex: 3,
-      currentTimeFlex: 2,
-      showTimeFlex: 3,
-    );
-  }
-
-  // ---------------------------------------------------------------------------
-  // iPhone縦画面
-  // 4領域（topClockRegion / performanceTimeRegion / commentRegion /
-  // controlsRegion）に明示的に分割したStack/Positionedレイアウトです。
-  //
-  // - controlsRegionは画面下端からbottomPadding+buttonHeightで固定します
-  //   （以前の数式のまま）。これにより操作ボタンの位置は今回の変更で
-  //   一切動きません。
-  // - performanceTimeRegionは、現在時刻・再開予定・コメントの内容量とは
-  //   無関係に「利用可能な高さ(height)の中央」を基準に高さを算出して
-  //   配置します。SpacerやspaceEvenlyなどの再配分には依存していません。
-  // - topClockRegion（現在時刻＋再開予定専用の固定高スロット）は
-  //   topPaddingからperformanceTimeRegionの上端までの範囲です。
-  // - commentRegionはperformanceTimeRegionの下端からcontrolsRegionの
-  //   上端までの残り領域で、コメント最大8行（iPhoneのコメント編集
-  //   ダイアログの仕様と一致）を目安に、実際に高さが足りるかを
-  //   _resolveCommentMaxLinesで検証してから行数を決定します。
-  // ---------------------------------------------------------------------------
-
-  Widget _buildPhonePortraitLayout({
-    required double width,
-    required double height,
-  }) {
-    // 横方向の余白・文字サイズはwidth基準、縦方向の余白・ギャップは
-    // height基準（従来のiPhone縦画面の数式を踏襲）。
-    final horizontalPadding = _clamp(width * 0.035, 12, 80);
-    // 設定アイコン（右上オーバーレイ）と現在時刻が重ならないよう、
-    // 上部に十分な余白を確保します。
-    final topPadding = _clamp(height * 0.045, 24, 56);
-    final bottomPadding = _clamp(height * 0.020, 12, 28);
-
-    final contentWidth = width - (horizontalPadding * 2);
-
-    // 現在時刻・公演時間の文字サイズ、操作ボタンの寸法は既存の視認性・
-    // 位置を維持するため、以前と同じ数式のままにしています。
-    final labelFontSize = _clamp(width * 0.036, 12, 18);
-    final labelGap = _clamp(height * 0.009, 5, 14);
-    final currentTimeFontSize = _clamp(width * 0.155, 52, 66);
-    final baseShowTimeFontSize = _clamp(width * 0.205, 72, 92);
-    final showTimeFontSize = _clamp(baseShowTimeFontSize * 1.20, 38, 215);
-
-    // 現在時刻と再開予定を明確に別ブロックとして認識できるよう、
-    // 画面高に応じた余白を確保します。短い端末では上限を抑えます。
-    final gapAfterCurrentTime = _clamp(height * 0.018, 10, 20);
-    // topClockRegionとperformanceTimeRegion、performanceTimeRegionと
-    // commentRegionの間の余白。
-    final gapBeforeShowTime = _clamp(height * 0.014, 8, 20);
-    final gapAfterShowTime = _clamp(height * 0.014, 8, 20);
-
-    final buttonWidth = _clamp(width * 0.72, 250, 330);
-    final buttonHeight = _clamp(height * 0.072, 58, 70);
-    final buttonFontSize = _clamp(width * 0.055, 20, 24);
-    // commentRegionとcontrolsRegionの間の余白（誤操作防止）。
-    final buttonTopGap = _clamp(height * 0.020, 12, 24);
-
-    final resumeTimeFontSize = currentTimeFontSize * 0.58;
+    // 元の数字・ラベル・間隔を一つのブロックとして拡大します。
+    // フォントだけを大きくすると、公演時間のみ内部の幅制限で縮小され、
+    // 他の時計との比率が崩れるため、まず元の描画幅を求めます。
+    var clockDesignWidth = mainWidth;
+    if (landscape) {
+      final hours = _timerController.elapsed.inHours.toString().padLeft(2, '0');
+      final painter = TextPainter(
+        text: TextSpan(
+          text: '$hours:00:00',
+          style: TextStyle(
+            fontSize: showTimeFontSize,
+            fontWeight: FontWeight.bold,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+      )..layout();
+      clockDesignWidth = (painter.width + 0.5).clamp(0.0, mainWidth);
+      painter.dispose();
+    }
+    // 時計だけ左余白も使います。ボタン・仕切り線の基準幅は変えません。
+    final clockLeftExtension = landscape ? horizontalPadding - 8.0 : 0.0;
     final resumeAreaHeight =
-        (labelFontSize * 1.3) + labelGap + (resumeTimeFontSize * 1.2);
-
-    // performanceTimeRegion: 高さのみ内容から算出し、位置は
-    // height全体の中央に固定します（現在時刻・再開予定・コメントの
-    // 内容量には一切依存しません）。
-    final performanceTimeRegionHeight =
-        (labelFontSize * 1.3) + labelGap + (showTimeFontSize * 1.3);
-    final performanceTimeRegionTop =
-        ((height - performanceTimeRegionHeight) / 2).clamp(0.0, height);
-
-    // controlsRegion: 画面下端からbottomPadding+buttonHeightで固定
-    // （以前の数式のまま。ボタンの位置は変わりません）。
-    final controlsTop = (height - bottomPadding - buttonHeight).clamp(
-      0.0,
-      height,
+        labelFontSize * 1.6 +
+        labelGap +
+        currentTimeFontSize * SectionDisplayStyle.valueBoxHeightFactor;
+    final commentFontSize = _clamp(
+      MediaQuery.sizeOf(context).shortestSide * 0.05,
+      16,
+      20,
     );
-
-    // commentRegion: performanceTimeRegionの下端からcontrolsRegionの
-    // 上端までの残り。
-    final commentRegionTop =
-        performanceTimeRegionTop +
-        performanceTimeRegionHeight +
-        gapAfterShowTime;
-    final commentRegionBottom = (controlsTop - buttonTopGap).clamp(0.0, height);
-    final commentRegionHeight = (commentRegionBottom - commentRegionTop).clamp(
-      0.0,
-      height,
-    );
-
-    // topClockRegion: topPaddingからperformanceTimeRegionの上端まで。
-    final topClockRegionTop = topPadding;
-    final topClockRegionBottom = (performanceTimeRegionTop - gapBeforeShowTime)
-        .clamp(0.0, height);
-    final topClockRegionHeight = (topClockRegionBottom - topClockRegionTop)
-        .clamp(0.0, height);
-
-    // コメントは補助情報。標準・大型iPhoneでは最大8行（コメント編集
-    // ダイアログの仕様と一致）、高さが不足する端末では6行・4行へ
-    // 段階的に縮小します（RenderFlex overflowを避けるためのフォール
-    // バックで、標準・大型・SE相当のいずれでも実測上は8行に収まって
-    // います。詳細は完了報告を参照）。
-    // 同じ端末を横向きにしたときのコメントと同じ算出規則です。
-    // portraitのwidth == landscapeのshortestSideなので、向きによって
-    // コメントの見かけの大きさが変わりません。
-    final commentFontSize = _clamp(width * 0.050, 16, 20);
-    final commentMaxLines = _resolveCommentMaxLines(
-      candidates: const [8, 6, 4],
-      fontSize: commentFontSize,
-      availableHeight: commentRegionHeight,
-    );
-
-    final isOnBreak = _isOnBreakWithEndTime;
-
     final controlsAreVisible =
         _controlsVisible &&
         !_isTitleDialogOpen &&
@@ -1574,187 +1586,219 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
         !_isAboutOpen &&
         !_isBreakDialogOpen;
 
-    final topClockContent = Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        if (_showCurrentTime) ...[
-          SizedBox(
-            width: contentWidth,
-            child: CurrentTimeDisplay(
+    final clocks = SizedBox(
+      width: clockDesignWidth,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (_showCurrentTime) ...[
+            CurrentTimeDisplay(
               label: _t('現在時刻', 'CURRENT TIME'),
               showSeconds: _showCurrentSeconds,
               use24Hour: _use24Hour,
               labelFontSize: labelFontSize,
               timeFontSize: currentTimeFontSize,
               labelGap: labelGap,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              valueAlignment: Alignment.centerLeft,
+              labelColor: Colors.white54,
+              labelFontWeight: SectionDisplayStyle.labelFontWeight,
+              labelLetterSpacing: SectionDisplayStyle.labelLetterSpacing,
+              valueBoxHeightFactor: SectionDisplayStyle.valueBoxHeightFactor,
             ),
-          ),
-          SizedBox(height: gapAfterCurrentTime),
-        ],
-
-        // 再開予定専用の固定高スロット。休憩中でなくても常に同じ高さを
-        // 確保するため、現在時刻・公演時間の位置は休憩の開始・終了で
-        // 動きません。中身が無いときはchildをnullにし、アクセシビリ
-        // ティツリーに不要な非表示テキストを残しません。
-        SizedBox(
-          key: const ValueKey('phone-portrait-resume-area'),
-          height: resumeAreaHeight,
-          child: !isOnBreak
-              ? null
-              : FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: BreakResumeDisplay(
-                    resumeAt: _breakEndsAt!,
-                    use24Hour: _use24Hour,
-                    isEndingSoon: _isBreakEndingSoon,
-                    label: _t('再開予定', 'RESUMES AT'),
-                    labelFontSize: labelFontSize,
-                    timeFontSize: resumeTimeFontSize,
-                    labelGap: labelGap,
-                    maxWidth: contentWidth,
-                  ),
-                ),
-        ),
-      ],
-    );
-
-    final performanceTimeContent = SizedBox(
-      width: contentWidth,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
+            SizedBox(height: blockGap),
+          ],
           Text(
             _t('公演時間', 'SHOW TIME'),
-            style: TextStyle(color: Colors.white70, fontSize: labelFontSize),
+            style: SectionDisplayStyle.label(
+              fontSize: labelFontSize,
+              color: Colors.white54,
+            ),
           ),
           SizedBox(height: labelGap),
           ShowElapsedDisplay(
+            key: ValueKey('$prefix-show-time'),
             elapsed: _timerController.elapsed,
             color: _showTimeColor,
             fontSize: showTimeFontSize,
+            alignment: Alignment.centerLeft,
+            constrainHeight: false,
+          ),
+          SizedBox(height: showResumeGap),
+          SizedBox(
+            key: ValueKey('$prefix-resume-area'),
+            width: clockDesignWidth,
+            height: resumeAreaHeight,
+            child: !_isOnBreakWithEndTime
+                ? null
+                : FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.topLeft,
+                    child: BreakResumeDisplay(
+                      resumeAt: _breakEndsAt!,
+                      use24Hour: _use24Hour,
+                      isEndingSoon: _isBreakEndingSoon,
+                      label: _t('再開予定', 'RESUMES AT'),
+                      labelFontSize: labelFontSize,
+                      timeFontSize: currentTimeFontSize,
+                      labelGap: labelGap,
+                      maxWidth: clockDesignWidth,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      labelTextAlign: TextAlign.left,
+                      valueAlignment: Alignment.centerLeft,
+                      labelColor: Colors.white54,
+                      valueFontWeight: SectionDisplayStyle.valueFontWeight,
+                      valueBoxHeightFactor:
+                          SectionDisplayStyle.valueBoxHeightFactor,
+                    ),
+                  ),
           ),
         ],
       ),
     );
 
-    final commentContent = SizedBox(
-      key: const ValueKey('phone-portrait-comment'),
-      width: contentWidth,
-      child: _buildShowTitle(
-        fontSize: commentFontSize,
-        availableWidth: contentWidth,
-        maxLines: commentMaxLines,
+    Widget comment(double availableWidth) => LayoutBuilder(
+      builder: (context, constraints) {
+        final lines = _resolveCommentMaxLines(
+          candidates: const [16, 14, 12, 10, 8, 6, 4, 2, 1],
+          fontSize: commentFontSize,
+          availableHeight: constraints.maxHeight - 24,
+        );
+        return Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            key: ValueKey('$prefix-comment'),
+            width: availableWidth,
+            child: _buildShowTitle(
+              fontSize: commentFontSize,
+              availableWidth: availableWidth,
+              maxLines: lines,
+              textRightPadding: landscape ? 0 : 18,
+            ),
+          ),
+        );
+      },
+    );
+
+    final controls = Center(
+      child: SizedBox(
+        key: ValueKey('$prefix-button'),
+        width: buttonWidth,
+        height: buttonHeight,
+        child: MainControls(
+          status: _timerController.status,
+          controlsVisible: controlsAreVisible,
+          width: buttonWidth,
+          height: buttonHeight,
+          fontSize: buttonFontSize,
+          onStart: _startShowTime,
+          onPause: _pauseShowTime,
+          onResume: _resumeShowTime,
+          breakFeatureEnabled: _breakFeatureEnabled,
+          onStartBreak: () {
+            unawaited(_startBreakFlow());
+          },
+          onResumeFromBreakNow: _resumeFromBreakNow,
+          startLabel: _t('スタート', 'START'),
+          pauseLabel: _t('一時停止', 'PAUSE'),
+          resumeLabel: _t('再開', 'RESUME'),
+          breakLabel: _t('休憩', 'Start Break'),
+          resumeFromBreakLabel: _t('今すぐ再開', 'Resume Now'),
+          resetButton: HoldResetButton(
+            width: (buttonWidth - 12) / 2,
+            height: buttonHeight,
+            fontSize: buttonFontSize,
+            onReset: _resetShowTime,
+            resetLabel: _t('リセット', 'RESET'),
+            holdLabel: _t('ホールド', 'HOLD'),
+          ),
+        ),
       ),
     );
 
     return Padding(
-      padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-      child: SizedBox(
-        width: double.infinity,
-        height: height,
-        child: Stack(
-          children: [
-            Positioned(
-              key: const ValueKey('phone-portrait-top-clock-region'),
-              top: topClockRegionTop,
-              left: 0,
-              right: 0,
-              height: topClockRegionHeight,
-              child: Align(
-                alignment: Alignment.topCenter,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(maxHeight: topClockRegionHeight),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: topClockContent,
-                  ),
-                ),
-              ),
-            ),
-
-            Positioned(
-              key: const ValueKey('phone-portrait-performance-time-region'),
-              top: performanceTimeRegionTop,
-              left: 0,
-              right: 0,
-              height: performanceTimeRegionHeight,
-              child: Center(
-                key: const ValueKey('phone-portrait-show-time'),
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: performanceTimeContent,
-                ),
-              ),
-            ),
-
-            Positioned(
-              key: const ValueKey('phone-portrait-comment-region'),
-              top: commentRegionTop,
-              left: 0,
-              right: 0,
-              height: commentRegionHeight,
-              child: Align(
-                alignment: Alignment.topCenter,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(maxHeight: commentRegionHeight),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.topCenter,
-                    child: commentContent,
-                  ),
-                ),
-              ),
-            ),
-
-            Positioned(
-              key: const ValueKey('phone-portrait-controls-region'),
-              top: controlsTop,
-              left: 0,
-              right: 0,
-              height: buttonHeight,
-              child: Center(
-                child: SizedBox(
-                  key: const ValueKey('phone-portrait-button'),
-                  width: buttonWidth,
-                  height: buttonHeight,
-                  child: AnimatedSwitcher(
-                    duration: Duration.zero,
-                    child: MainControls(
-                      status: _timerController.status,
-                      controlsVisible: controlsAreVisible,
-                      width: buttonWidth,
-                      height: buttonHeight,
-                      fontSize: buttonFontSize,
-                      onStart: _startShowTime,
-                      onPause: _pauseShowTime,
-                      onResume: _resumeShowTime,
-                      breakFeatureEnabled: _breakFeatureEnabled,
-                      onStartBreak: () {
-                        unawaited(_startBreakFlow());
-                      },
-                      onResumeFromBreakNow: _resumeFromBreakNow,
-                      startLabel: _t('スタート', 'START'),
-                      pauseLabel: _t('一時停止', 'PAUSE'),
-                      resumeLabel: _t('再開', 'RESUME'),
-                      breakLabel: _t('休憩', 'Start Break'),
-                      resumeFromBreakLabel: _t('今すぐ再開', 'Resume Now'),
-                      resetButton: HoldResetButton(
-                        width: (buttonWidth - 12) / 2,
-                        height: buttonHeight,
-                        fontSize: buttonFontSize,
-                        onReset: _resetShowTime,
-                        resetLabel: _t('リセット', 'RESET'),
-                        holdLabel: _t('ホールド', 'HOLD'),
+      padding: EdgeInsets.fromLTRB(
+        horizontalPadding,
+        topPadding,
+        landscape ? landscapeRightPadding : horizontalPadding,
+        bottomPadding,
+      ),
+      child: landscape
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  width: mainWidth,
+                  child: Column(
+                    children: [
+                      Expanded(
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Positioned(
+                              left: -clockLeftExtension,
+                              top: 0,
+                              bottom: 0,
+                              width: mainWidth + clockLeftExtension,
+                              child: Align(
+                                alignment: Alignment.topLeft,
+                                child: SizedBox(
+                                  width: (clockDesignWidth * 1.4).clamp(
+                                    0.0,
+                                    mainWidth + clockLeftExtension,
+                                  ),
+                                  child: FittedBox(
+                                    fit: BoxFit.contain,
+                                    alignment: Alignment.topLeft,
+                                    child: clocks,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
+                      SizedBox(height: buttonGap),
+                      controls,
+                    ],
+                  ),
+                ),
+                SizedBox(
+                  width: columnGap,
+                  child: Center(
+                    child: Container(
+                      key: ValueKey('$prefix-divider'),
+                      width: 1,
+                      color: Colors.white12,
                     ),
                   ),
                 ),
-              ),
+                Expanded(
+                  child: Padding(
+                    // 設定アイコンのタップ領域からコメントを離します。
+                    padding: const EdgeInsets.only(top: 40),
+                    child: comment(sidebarWidth),
+                  ),
+                ),
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                clocks,
+                const SizedBox(height: 10),
+                Container(
+                  key: ValueKey('$prefix-divider'),
+                  height: 1,
+                  color: Colors.white12,
+                ),
+                const SizedBox(height: 10),
+                Expanded(child: comment(mainWidth)),
+                SizedBox(height: buttonGap),
+                controls,
+              ],
             ),
-          ],
-        ),
-      ),
     );
   }
 
@@ -2010,6 +2054,29 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
 
   @override
   Widget build(BuildContext context) {
+    // 右上の歯車アイコンをiPhone横画面だけ右へ寄せるための判定です。
+    // _buildPhoneLayout内のisPhone/isPhoneLandscape判定と同じ基準
+    // （shortestSide<600・width>height）をMediaQueryから直接求めます。
+    final screenSize = MediaQuery.sizeOf(context);
+    final isPhoneLandscapeForControls =
+        !isDesktopPlatform &&
+        screenSize.shortestSide < 600 &&
+        screenSize.width > screenSize.height;
+
+    // 歯車をアイコン1個分（約23pt）右へ寄せますが、画面端やノッチ側の
+    // セーフエリアを侵食してタップ領域が欠けないよう、実際のセーフエリア
+    // 余白から安全に動かせる量だけに制限します。
+    final systemSafePadding = MediaQuery.paddingOf(context);
+    const gearBasePadding = 10.0;
+    const gearShiftLandscape = 23.0;
+    const gearMinEdgeMargin = 6.0;
+    final maxGearShift =
+        (systemSafePadding.right + gearBasePadding - gearMinEdgeMargin).clamp(
+          0.0,
+          gearShiftLandscape,
+        );
+    final gearRightShift = isPhoneLandscapeForControls ? maxGearShift : 0.0;
+
     final scaffold = Scaffold(
       backgroundColor: Colors.black,
       // 編集ダイアログ自身がキーボードを避ける。背景の時計は縮めない。
@@ -2100,16 +2167,8 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
                       return _buildDesktopLayout(width: width, height: height);
                     }
 
-                    // iPhone縦画面はiPad縦画面と同じ情報順序（現在時刻→再開予定
-                    // →公演時間→コメント→ボタン）の専用レイアウトを使います。
-                    // コメント編集は別モーダルダイアログで行われるため、このメイン
-                    // 画面自体でソフトウェアキーボードを気にする必要はありません
-                    // ので、キーボード表示中も同じレイアウトを維持します。
-                    if (isPhonePortrait) {
-                      return _buildPhonePortraitLayout(
-                        width: width,
-                        height: height,
-                      );
+                    if (isPhone) {
+                      return _buildPhoneLayout(width: width, height: height);
                     }
 
                     final horizontalPadding = _clamp(
@@ -2751,14 +2810,11 @@ class _ShowTimeScreenState extends State<ShowTimeScreen> with WindowListener {
                 ),
               ),
 
-              SafeArea(
-                child: Align(
-                  alignment: Alignment.topRight,
-                  child: Padding(
-                    padding: const EdgeInsets.all(10),
-                    child: _buildTopRightControls(),
-                  ),
-                ),
+              Positioned(
+                top: systemSafePadding.top + gearBasePadding,
+                right:
+                    systemSafePadding.right + gearBasePadding - gearRightShift,
+                child: _buildTopRightControls(),
               ),
             ],
           ),
@@ -2856,9 +2912,9 @@ class _ShowCommentEditDialogState extends State<_ShowCommentEditDialog> {
 
     final isPhoneLandscape = isPhone && screenSize.width > screenSize.height;
 
-    // iPhone・iPadは最大8行140文字。デスクトップの仕様は維持します。
+    // 改行は全デバイスで16行まで。文字数上限は従来どおりです。
     final supportsExtendedComment = isPhone || (!kIsWeb && !isDesktopPlatform);
-    final maxCommentLines = supportsExtendedComment ? 8 : 2;
+    const maxCommentLines = 16;
 
     // 横画面では初期表示を2行に抑えます。
     final minCommentLines = isPhoneLandscape
@@ -2978,23 +3034,12 @@ class _ShowCommentEditDialogState extends State<_ShowCommentEditDialog> {
               // 横画面では説明文を非表示
               if (!isPhoneLandscape) ...[
                 Text(
-                  supportsExtendedComment
-                      ? _t(
-                          '公演名、会場名、演目、連絡事項など、'
-                              '表示したい内容を自由に入力できます。\n'
-                              '最大8行・140文字まで入力できます。',
-                          'Enter any message you want to display, '
-                              'such as a show name, venue, program, or note.\n'
-                              'Up to 8 lines and 140 characters.',
-                        )
-                      : _t(
-                          '公演名、会場名、演目、連絡事項など、'
-                              '表示したい内容を自由に入力できます。\n'
-                              '最大2行・80文字まで入力できます。',
-                          'Enter any message you want to display, '
-                              'such as a show name, venue, program, or note.\n'
-                              'Up to 2 lines and 80 characters.',
-                        ),
+                  _t(
+                    '公演名、会場名、演目、連絡事項など、'
+                        '表示したい内容を自由に入力できます。',
+                    'Enter any message you want to display, '
+                        'such as a show name, venue, program, or note.',
+                  ),
                   textAlign: TextAlign.left,
                   style: TextStyle(
                     color: Colors.white54,

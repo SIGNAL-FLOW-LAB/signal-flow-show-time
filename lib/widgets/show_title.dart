@@ -8,6 +8,7 @@ class ShowTitle extends StatelessWidget {
     required this.availableWidth,
     this.maxLines = 2,
     this.showEmptyIcon = true,
+    this.textRightPadding = 18,
     this.textAlign = TextAlign.center,
     required this.emptyTitleLabel,
     required this.editTitleLabel,
@@ -19,6 +20,7 @@ class ShowTitle extends StatelessWidget {
   final double availableWidth;
   final int maxLines;
   final bool showEmptyIcon;
+  final double textRightPadding;
   final TextAlign textAlign;
   final String emptyTitleLabel;
   final String editTitleLabel;
@@ -77,9 +79,11 @@ class ShowTitle extends StatelessWidget {
                 onTap: onBeginEditing,
               )
             : Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: _textHorizontalPadding,
-                  vertical: _textVerticalPadding,
+                padding: EdgeInsets.fromLTRB(
+                  _textHorizontalPadding,
+                  _textVerticalPadding,
+                  textRightPadding,
+                  _textVerticalPadding,
                 ),
                 child: Semantics(
                   button: true,
