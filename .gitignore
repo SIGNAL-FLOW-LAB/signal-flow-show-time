@@ -46,5 +46,8 @@ linux/flutter/ephemeral/
 # macOS release artifacts
 *.dmg
 dmg_source/
+dmg_source_v104/
 .DS_Store
 release_dmg_v102/
+release_dmg_v103/
+release/
