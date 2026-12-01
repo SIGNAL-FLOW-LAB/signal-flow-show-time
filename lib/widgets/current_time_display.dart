@@ -57,19 +57,43 @@ class _CurrentTimeDisplayState extends State<CurrentTimeDisplay> {
   void didUpdateWidget(CurrentTimeDisplay oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.showSeconds != widget.showSeconds) {
+      _now = DateTime.now();
       _startTimer();
     }
   }
 
+  // 実時計の秒（分）の切り替わり直後に発火するよう、毎回次の境界までの
+  // 残り時間を計算して単発タイマーを張り直します。
+  // 一定間隔の Timer.periodic だと、起動時刻と秒の境界がずれている分だけ
+  // 表示の更新が遅れて見えるため（最大で間隔ぶん遅れる）です。
+  static const Duration _boundaryMargin = Duration(milliseconds: 5);
+
   void _startTimer() {
     _timer?.cancel();
-    final interval = widget.showSeconds
-        ? const Duration(milliseconds: 250)
-        : const Duration(seconds: 1);
-    _timer = Timer.periodic(interval, (_) {
-      if (mounted) {
-        setState(() => _now = DateTime.now());
+    if (!mounted) {
+      return;
+    }
+    final now = DateTime.now();
+    final Duration untilNext;
+    if (widget.showSeconds) {
+      untilNext = Duration(
+        microseconds: 1000000 - now.microsecond - now.millisecond * 1000,
+      );
+    } else {
+      untilNext = Duration(
+        microseconds:
+            60000000 -
+            now.second * 1000000 -
+            now.millisecond * 1000 -
+            now.microsecond,
+      );
+    }
+    _timer = Timer(untilNext + _boundaryMargin, () {
+      if (!mounted) {
+        return;
       }
+      setState(() => _now = DateTime.now());
+      _startTimer();
     });
   }
 

@@ -2868,6 +2868,7 @@ class _ShowCommentEditDialogState extends State<_ShowCommentEditDialog> {
     super.initState();
 
     _controller = TextEditingController(text: widget.initialText);
+    _controller.addListener(_updateKeyboardTypeForNumbers);
     _focusNode = FocusNode();
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -2886,9 +2887,82 @@ class _ShowCommentEditDialogState extends State<_ShowCommentEditDialog> {
 
   @override
   void dispose() {
+    _controller.removeListener(_updateKeyboardTypeForNumbers);
     _controller.dispose();
     _focusNode.dispose();
     super.dispose();
+  }
+
+  // ---------------------------------------------------------------------------
+  // iPhone/iPad：数字を入力して改行したときに数字キーボードを保つ
+  // ---------------------------------------------------------------------------
+  //
+  // iOSのキーボードは、改行やスペースを押すと数字の画面から文字の画面へ
+  // 自動で戻る仕様です。アプリから「今どの画面か」は分からないため、
+  // カーソル直前の確定済み文字が数字なら「数字優先」のキーボード
+  // （numbersAndPunctuation）に切り替え、数字以外を確定したら通常に戻します。
+  // 変換中（未確定）の間は切り替えません（入力中の文字が消えないように）。
+
+  static const TextInputType _numberKeyboardType =
+      TextInputType.numberWithOptions(signed: true);
+
+  TextInputType _keyboardType = TextInputType.multiline;
+
+  bool get _supportsNumberKeyboardKeep =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
+  static bool _isDigit(String char) {
+    final code = char.codeUnitAt(0);
+    return (code >= 0x30 && code <= 0x39) || // 0-9
+        (code >= 0xFF10 && code <= 0xFF19); // ０-９（全角）
+  }
+
+  void _updateKeyboardTypeForNumbers() {
+    if (!_supportsNumberKeyboardKeep) {
+      return;
+    }
+
+    final value = _controller.value;
+    if (value.composing.isValid && !value.composing.isCollapsed) {
+      return;
+    }
+    if (!value.selection.isValid || !value.selection.isCollapsed) {
+      return;
+    }
+
+    final text = value.text;
+    var index = value.selection.baseOffset - 1;
+    // 改行直後は、改行の前の文字で判断します。
+    if (index >= 0 && index < text.length && text[index] == '\n') {
+      index -= 1;
+    }
+    if (index < 0 || index >= text.length || text[index] == '\n') {
+      return;
+    }
+
+    final next = _isDigit(text[index])
+        ? _numberKeyboardType
+        : TextInputType.multiline;
+    if (next != _keyboardType) {
+      setState(() => _keyboardType = next);
+      // iOSでは入力中にキーボードの種類を変えても反映されないため、
+      // 次のフレームで入力接続を張り直してキーボードを作り直します。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _restartKeyboard();
+      });
+    }
+  }
+
+  void _restartKeyboard() {
+    if (!mounted || !_focusNode.hasFocus) {
+      return;
+    }
+    final editableText = _focusNode.context
+        ?.findAncestorStateOfType<EditableTextState>();
+    // TextInputAction.done を送ると、Flutterは入力接続を張り直して
+    // キーボードを作り直します（onEditingComplete を空にしているので
+    // フォーカスは外れず、文字や確定処理にも影響しません）。
+    editableText?.performAction(TextInputAction.done);
   }
 
   void _save() {
@@ -3070,8 +3144,13 @@ class _ShowCommentEditDialogState extends State<_ShowCommentEditDialog> {
                       LengthLimitingTextInputFormatter(maxCommentLength),
                     ],
 
-                    keyboardType: TextInputType.multiline,
+                    keyboardType: _keyboardType,
                     textInputAction: TextInputAction.newline,
+
+                    // _restartKeyboard() で送る done 操作でフォーカスが
+                    // 外れないよう、どちらも何もしない処理にしています。
+                    onEditingComplete: () {},
+                    onSubmitted: (_) {},
 
                     // 編集画面では常に左寄せ
                     textAlign: TextAlign.left,
